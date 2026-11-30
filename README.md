@@ -13,14 +13,22 @@
 
 ## Install
 
-GNOME Shell 45–50 (`jq` for statusline scripts).
+Requires GNOME Shell 45–50 (`jq` for statusline scripts).
 
 ```bash
-ln -s "$PWD" ~/.local/share/gnome-shell/extensions/yotsuburn@sotsuba
+git clone https://github.com/sotsuba/yotsuburn.git ~/.local/share/gnome-shell/extensions/yotsuburn@sotsuba
 gnome-extensions enable yotsuburn@sotsuba
 ```
 
-- **Providers** — toggle Claude Code / Codex / Antigravity via `⚙` in the popup (or edit `~/.config/yotsuburn/prefs.json`)
-- **Codex** — automatic (`~/.codex/sessions`)
-- **Antigravity** — set statusline command to `~/.local/share/gnome-shell/extensions/yotsuburn@sotsuba/antigravity-statusline.sh`
-- **Claude Code** — cache `.rate_limits` to `~/.cache/claude-quota.json` from your statusline script
+Log out and back in on Wayland (or `Alt+F2` → `r` on X11), then pick your agents via `⚙` in the popup (`~/.config/yotsuburn/prefs.json`):
+
+- **Codex** — automatic (reads `~/.codex/sessions`).
+- **Antigravity** — point `statusLine.command` in `~/.gemini/antigravity-cli/settings.json` to:
+  ```
+  ~/.local/share/gnome-shell/extensions/yotsuburn@sotsuba/antigravity-statusline.sh
+  ```
+- **Claude Code** — add to your statusline script (`~/.claude/statusline.sh`):
+  ```bash
+  rl=$(jq -c '.rate_limits // empty' <<<"$input")
+  [ -n "$rl" ] && printf '%s\n' "$rl" > ~/.cache/claude-quota.json
+  ```
