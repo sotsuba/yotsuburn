@@ -7,10 +7,6 @@
 
 <p align="center"><img src="assets/pace-guide.png" alt="How to read the concentric 7d/5h rings, two-zone pace bars, and burn states" width="100%"></p>
 
-## Architecture
-
-<p align="center"><img src="assets/architecture.png" alt="Local-only architecture: CLI caches, Codex session logs, and prefs.json watched by yotsuburn@sotsuba" width="100%"></p>
-
 ## Install
 
 Requires GNOME Shell 45–50 (`jq` for statusline scripts).
