@@ -1,0 +1,7 @@
+{
+  "providers": {
+    "claude": true,
+    "codex": true,
+    "antigravity": true
+  }
+}

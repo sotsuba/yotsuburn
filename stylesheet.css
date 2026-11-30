@@ -1,0 +1,334 @@
+/* Top bar */
+.yb-panel {
+    spacing: 6px;
+}
+
+.yb-pill {
+    spacing: 5px;
+    padding: 2px 8px;
+    border-radius: 99px;
+}
+
+.yb-pill-warn {
+    background-color: rgba(245, 158, 11, 0.16);
+    color: #f59e0b;
+}
+
+.yb-pill-blocked {
+    background-color: rgba(232, 107, 85, 0.18);
+    color: #e86b55;
+}
+
+.yb-ring {
+    width: 20px;
+    height: 20px;
+}
+
+.yb-chip-logo {
+    icon-size: 14px;
+}
+
+.yb-chip-pct {
+    font-weight: bold;
+    font-feature-settings: "tnum";
+}
+
+.yb-empty {
+    color: rgba(255, 255, 255, 0.65);
+    padding: 0 4px;
+}
+
+/* Popup menu container */
+.popup-menu-item.yb-menu-item {
+    padding: 4px 8px;
+}
+
+.popup-menu-item.yb-menu-item:insensitive {
+    color: inherit;
+}
+
+.yb-menu-root {
+    width: 344px;
+    spacing: 10px;
+    padding: 2px 0;
+}
+
+/* Header */
+.yb-header {
+    padding: 0 2px 8px 2px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.yb-header-title {
+    font-size: 0.92em;
+    font-weight: bold;
+    color: #9ca3af;
+}
+
+.yb-header-actions {
+    spacing: 6px;
+}
+
+.yb-icon-btn {
+    width: 24px;
+    height: 24px;
+    border-radius: 6px;
+    background-color: rgba(255, 255, 255, 0.06);
+    color: #9ca3af;
+    font-size: 0.85em;
+    font-weight: bold;
+    padding: 0;
+}
+
+.yb-icon-btn:hover {
+    background-color: rgba(255, 255, 255, 0.14);
+    color: #f3f4f6;
+}
+
+.yb-icon-btn:checked {
+    background-color: rgba(255, 255, 255, 0.18);
+    color: #f3f4f6;
+}
+
+/* Inline help box */
+.yb-help-box {
+    background-color: #141518;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 10px;
+    padding: 9px 11px;
+    spacing: 4px;
+}
+
+.yb-help-title {
+    font-size: 0.85em;
+    font-weight: bold;
+    color: #f3f4f6;
+}
+
+.yb-help-body {
+    font-size: 0.8em;
+    color: #9ca3af;
+}
+
+/* Inline preferences drawer */
+.yb-prefs-box {
+    background-color: #141518;
+    border: 1px solid rgba(255, 255, 255, 0.10);
+    border-radius: 12px;
+    padding: 9px 10px;
+    spacing: 8px;
+}
+
+.yb-prefs-head {
+    spacing: 8px;
+}
+
+.yb-prefs-title {
+    font-size: 0.84em;
+    font-weight: bold;
+    color: #f3f4f6;
+}
+
+.yb-prefs-path {
+    font-family: monospace;
+    font-size: 0.72em;
+    color: #9ca3af;
+    background-color: rgba(255, 255, 255, 0.06);
+    border-radius: 5px;
+    padding: 2px 6px;
+}
+
+.yb-prefs-row {
+    spacing: 6px;
+}
+
+.yb-pref-chip {
+    background-color: #2b2d32;
+    border: 1px solid rgba(255, 255, 255, 0.06);
+    border-radius: 9px;
+    padding: 6px 7px;
+}
+
+.yb-pref-chip:hover {
+    background-color: #34373e;
+    border-color: rgba(255, 255, 255, 0.14);
+}
+
+.yb-pref-chip-inner {
+    spacing: 5px;
+}
+
+.yb-pref-icon {
+    icon-size: 13px;
+}
+
+.yb-pref-label {
+    font-size: 0.8em;
+    font-weight: bold;
+    color: #f3f4f6;
+}
+
+.yb-switch {
+    width: 26px;
+    height: 15px;
+}
+
+/* Provider cards */
+.yb-cards {
+    spacing: 9px;
+}
+
+.yb-card {
+    background-color: #2b2d32;
+    border: 1px solid rgba(255, 255, 255, 0.06);
+    border-radius: 12px;
+    padding: 11px 12px;
+    spacing: 8px;
+}
+
+.yb-card-head {
+    padding-bottom: 2px;
+}
+
+.yb-card-name {
+    spacing: 7px;
+}
+
+.yb-card-icon {
+    icon-size: 15px;
+}
+
+.yb-icon-claude { color: #d97757; }
+.yb-icon-codex { color: #10a37f; }
+.yb-icon-antigravity { color: #60a5fa; }
+
+.yb-card-title {
+    font-size: 0.95em;
+    font-weight: bold;
+    color: #f3f4f6;
+}
+
+.yb-sync {
+    font-size: 0.78em;
+    color: #6b7280;
+}
+
+/* Metric rows */
+.yb-rows {
+    spacing: 7px;
+}
+
+.yb-row {
+    spacing: 10px;
+}
+
+.yb-tag {
+    width: 5.5em;
+    font-size: 0.86em;
+    color: #9ca3af;
+}
+
+.yb-bar {
+    height: 12px;
+}
+
+.yb-stats {
+    spacing: 7px;
+}
+
+.yb-pct {
+    width: 2.7em;
+    text-align: right;
+    font-size: 0.88em;
+    font-weight: bold;
+    font-feature-settings: "tnum";
+}
+
+.yb-reset {
+    width: 4.9em;
+    text-align: right;
+    font-size: 0.78em;
+    color: #6b7280;
+    font-feature-settings: "tnum";
+}
+
+/* Tones */
+.yb-normal { color: #f3f4f6; }
+.yb-warning { color: #f59e0b; }
+.yb-blocked { color: #e86b55; }
+.yb-dim { color: rgba(255, 255, 255, 0.55); }
+
+/* Alert banner (Option C) */
+.yb-alert-warn {
+    background-color: rgba(245, 158, 11, 0.14);
+    border: 1px solid rgba(245, 158, 11, 0.28);
+    border-radius: 8px;
+    padding: 6px 9px;
+    spacing: 6px;
+    color: #fbbf24;
+    font-size: 0.82em;
+    font-feature-settings: "tnum";
+}
+
+.yb-alert-blocked {
+    background-color: rgba(232, 107, 85, 0.16);
+    border: 1px solid rgba(232, 107, 85, 0.30);
+    border-radius: 8px;
+    padding: 6px 9px;
+    spacing: 6px;
+    color: #fca5a5;
+    font-size: 0.82em;
+    font-feature-settings: "tnum";
+}
+
+.yb-alert-icon {
+    font-weight: bold;
+}
+
+.yb-alert-text {
+    font-weight: 500;
+}
+
+/* Collapsible 3P accordion */
+.yb-accordion-wrap {
+    padding-top: 6px;
+    border-top: 1px solid rgba(255, 255, 255, 0.06);
+    spacing: 7px;
+}
+
+.yb-accordion-btn {
+    padding: 2px 0;
+    border-radius: 6px;
+    text-align: left;
+}
+
+.yb-accordion-btn:hover .yb-accordion-label {
+    color: #d1d5db;
+}
+
+.yb-accordion-label {
+    font-size: 0.82em;
+    color: #6b7280;
+}
+
+.yb-accordion-box {
+    spacing: 7px;
+}
+
+/* Idle footer */
+.yb-idle {
+    font-size: 0.8em;
+    color: #6b7280;
+    padding: 2px 4px;
+}
+
+/* Floating bar hover tooltip */
+.yb-tooltip {
+    background-color: #111215;
+    color: #f3f4f6;
+    border: 1px solid rgba(255, 255, 255, 0.15);
+    border-radius: 6px;
+    padding: 5px 8px;
+    font-size: 0.8em;
+    box-shadow: 0 6px 16px rgba(0, 0, 0, 0.5);
+}

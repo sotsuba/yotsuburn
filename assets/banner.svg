@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="400" viewBox="0 0 1600 400">
+  <rect width="1600" height="400" fill="#18191c"/>
+  <g transform="translate(319.21 200.00) scale(0.8903)">
+    <circle cx="0" cy="0" r="62" fill="none" stroke="#f3f4f6" stroke-opacity="0.16" stroke-width="18"/>
+    <path d="M0.00 -62.00A62 62 0 0 1 7.77 61.51" fill="none" stroke="#34d399" stroke-width="18"/>
+    <line x1="-19.07" y1="48.16" x2="-26.58" y2="67.13" stroke="#f3f4f6" stroke-width="5"/>
+    <circle cx="0" cy="0" r="34" fill="none" stroke="#f3f4f6" stroke-opacity="0.16" stroke-width="18"/>
+    <path d="M0.00 -34.00A34 34 0 1 1 -33.93 -2.13" fill="none" stroke="#f59e0b" stroke-width="18"/>
+    <line x1="8.76" y1="22.13" x2="16.27" y2="41.10" stroke="#f3f4f6" stroke-width="5"/>
+  </g>
+  <g transform="translate(444.75 155.48) scale(0.8903)">
+    <path d="M0 0V64A36 36 0 0 0 36 100H48A36 36 0 0 0 84 64M84 0V122A36 36 0 0 1 48 158H30M154 0H166A36 36 0 0 1 202 36V64A36 36 0 0 1 166 100H154A36 36 0 0 1 118 64V36A36 36 0 0 1 154 0ZM250 -42V64A36 36 0 0 0 286 100H294M232 0H290M404 0H353A25 25 0 0 0 328 25A25 25 0 0 0 353 50H381A25 25 0 0 1 406 75A25 25 0 0 1 381 100H330M444 0V64A36 36 0 0 0 480 100H492A36 36 0 0 0 528 64M528 0V100M572 -66V100M608 0H620A36 36 0 0 1 656 36V64A36 36 0 0 1 620 100H608A36 36 0 0 1 572 64V36A36 36 0 0 1 608 0ZM696 0V64A36 36 0 0 0 732 100H744A36 36 0 0 0 780 64M780 0V100M822 0V100M822 36A36 36 0 0 1 858 0H878M914 0V100M914 36A36 36 0 0 1 950 0H962A36 36 0 0 1 998 36V100" fill="none" stroke="#f3f4f6" stroke-width="24" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+</svg>

@@ -1,0 +1,14 @@
+{
+  "uuid": "yotsuburn@sotsuba",
+  "name": "yotsuburn",
+  "description": "Claude Code, Codex and Antigravity quota with a burn-pace check in the top bar.",
+  "shell-version": [
+    "45",
+    "46",
+    "47",
+    "48",
+    "49",
+    "50"
+  ],
+  "version": 6
+}

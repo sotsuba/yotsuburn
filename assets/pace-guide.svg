@@ -1,0 +1,128 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="540" viewBox="0 0 1440 540" role="img" aria-label="How to read yotsuburn rings and two-zone pace bars">
+  <defs>
+    <marker id="arr-dark" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto">
+      <path d="M0 0L7 3.5L0 7" fill="#555c68"/>
+    </marker>
+  </defs>
+  <style>
+    text { font-family: 'DejaVu Sans Mono', monospace; fill: #1d1f24; }
+    .title { font-size: 24px; font-weight: 600; }
+    .zone-title { font-size: 18px; font-weight: 600; }
+    .name { font-size: 15px; font-weight: 600; }
+    .sub { font-size: 12.5px; fill: #5d6370; }
+    .cap { font-size: 12px; fill: #3b3f47; font-weight: 600; }
+    .zone { stroke-width: 1.2; stroke-dasharray: 6 5; }
+    .card { fill: #ffffff; stroke: #3b3f47; stroke-width: 1.2; }
+    .leader { fill: none; stroke: #555c68; stroke-width: 1.4; marker-end: url(#arr-dark); }
+  </style>
+  <rect width="1440" height="540" fill="#ffffff"/>
+  <text x="28" y="42" class="title">Reading the burn pace</text>
+  <text x="28" y="66" class="sub">Dual top-bar rings + two-zone popup bars: shaded zone &amp; tick = safe elapsed budget, colour = used%</text>
+
+  <!-- Left zone: Dual ring anatomy -->
+  <rect class="zone" x="24" y="88" width="596" height="424" rx="10" fill="#edf3fd" stroke="#a9c0e0"/>
+  <text class="zone-title" x="44" y="120">Top-bar dual ring</text>
+  <text class="sub" x="44" y="142">Clockwise from 12 o'clock · pill tints amber/coral on alerts</text>
+
+  <circle cx="245" cy="300" r="92" fill="none" stroke="#1d1f24" stroke-opacity="0.14" stroke-width="22"/>
+  <path d="M245.00 208.00A92 92 0 1 1 195.70 377.68" fill="none" stroke="#f59e0b" stroke-width="22"/>
+  <line x1="305.87" y1="350.36" x2="325.90" y2="366.93" stroke="#1d1f24" stroke-width="4.5"/>
+
+  <circle cx="245" cy="300" r="54" fill="none" stroke="#1d1f24" stroke-opacity="0.14" stroke-width="22"/>
+  <path d="M245.00 246.00A54 54 0 0 1 286.61 334.42" fill="none" stroke="#34d399" stroke-width="22"/>
+  <line x1="250.14" y1="340.68" x2="253.40" y2="366.47" stroke="#1d1f24" stroke-width="4.5"/>
+
+  <text x="245" y="184" text-anchor="middle" class="cap">12:00 (0%)</text>
+  <line x1="245" y1="190" x2="245" y2="196" stroke="#555c68" stroke-width="1.5"/>
+
+  <path class="leader" d="M388 228 H340 L315 245"/>
+  <text x="396" y="224" class="name">Outer ring · 7d</text>
+  <text x="396" y="244" class="sub">Weekly window (59% used)</text>
+
+  <path class="leader" d="M388 302 H316"/>
+  <text x="396" y="298" class="name">Inner ring · 5h</text>
+  <text x="396" y="318" class="sub">Short window (36% used)</text>
+
+  <path class="leader" d="M388 378 H346 L326 364"/>
+  <text x="396" y="374" class="name">Time tick</text>
+  <text x="396" y="394" class="sub">Elapsed % of current window</text>
+
+  <text x="44" y="488" class="sub">Fill behind tick → safe budget   ·   Fill past tick → burning fast</text>
+
+  <!-- Right zone: Two-zone bars & 3 burn states -->
+  <rect class="zone" x="644" y="88" width="772" height="424" rx="10" fill="#fdf0e7" stroke="#e6b998"/>
+  <text class="zone-title" x="664" y="120">Two-zone pace bars &amp; states</text>
+  <text class="sub" x="664" y="142">Grey zone = elapsed budget · hover bar for exact buffer / burn rate</text>
+
+  <!-- State 1: On budget -->
+  <rect class="card" x="664" y="164" width="732" height="98" rx="8"/>
+  <g>
+      <circle cx="710" cy="213" r="22" fill="none" stroke="#1d1f24" stroke-opacity="0.16" stroke-width="6"/>
+      <path d="M710.00 191.00A22 22 0 0 1 726.95 227.02" fill="none" stroke="#34d399" stroke-width="6"/>
+      <line x1="712.29" y1="231.16" x2="713.22" y2="238.50" stroke="#1d1f24" stroke-width="1.8"/>
+      <circle cx="710" cy="213" r="12" fill="none" stroke="#1d1f24" stroke-opacity="0.16" stroke-width="6"/>
+      <path d="M710.00 201.00A12 12 0 0 1 719.25 220.65" fill="none" stroke="#34d399" stroke-width="6"/>
+      <line x1="711.04" y1="221.23" x2="711.97" y2="228.58" stroke="#1d1f24" stroke-width="1.8"/></g>
+  <text x="760" y="193" class="name" style="fill:#119668">On budget</text>
+  <text x="900" y="193" class="sub">used% ≤ elapsed% + 10%</text>
+  
+      <defs><clipPath id="clip-760-207"><rect x="760" y="207" width="360" height="12" rx="6"/></clipPath></defs>
+      <g clip-path="url(#clip-760-207)">
+        <rect x="760" y="207" width="360" height="12" fill="#22242a"/>
+        <rect x="760" y="207" width="173" height="12" fill="#5b606e"/>
+        <rect x="760" y="207" width="130" height="12" fill="#34d399"/>
+      </g>
+      <rect x="930.5" y="204" width="5" height="18" rx="1.5" fill="#1d1f24"/>
+      <rect x="931.75" y="205" width="2.5" height="16" rx="1" fill="#ffffff"/>
+  <text x="1136" y="218" class="name">36%</text>
+  <text x="1200" y="218" class="sub">↻ 21:40</text>
+  <text x="760" y="246" class="sub">Hover: On pace · 12% buffer remaining</text>
+
+  <!-- State 2: Over pace -->
+  <rect class="card" x="664" y="280" width="732" height="98" rx="8"/>
+  <g>
+      <circle cx="710" cy="329" r="22" fill="none" stroke="#1d1f24" stroke-opacity="0.16" stroke-width="6"/>
+      <path d="M710.00 307.00A22 22 0 1 1 698.21 347.58" fill="none" stroke="#f59e0b" stroke-width="6"/>
+      <line x1="724.10" y1="340.66" x2="729.80" y2="345.38" stroke="#1d1f24" stroke-width="1.8"/>
+      <circle cx="710" cy="329" r="12" fill="none" stroke="#1d1f24" stroke-opacity="0.16" stroke-width="6"/>
+      <path d="M710.00 317.00A12 12 0 0 1 719.25 336.65" fill="none" stroke="#34d399" stroke-width="6"/>
+      <line x1="711.04" y1="337.23" x2="711.97" y2="344.58" stroke="#1d1f24" stroke-width="1.8"/></g>
+  <text x="760" y="309" class="name" style="fill:#c47a07">Over pace</text>
+  <text x="900" y="309" class="sub">used% − elapsed% &gt; 10% (after first 10%)</text>
+  
+      <defs><clipPath id="clip-760-323"><rect x="760" y="323" width="360" height="12" rx="6"/></clipPath></defs>
+      <g clip-path="url(#clip-760-323)">
+        <rect x="760" y="323" width="360" height="12" fill="#22242a"/>
+        <rect x="760" y="323" width="130" height="12" fill="#5b606e"/>
+        <rect x="760" y="323" width="212" height="12" fill="#f59e0b"/>
+      </g>
+      <rect x="887.5" y="320" width="5" height="18" rx="1.5" fill="#1d1f24"/>
+      <rect x="888.75" y="321" width="2.5" height="16" rx="1" fill="#ffffff"/>
+  <text x="1136" y="334" class="name" style="fill:#c47a07">59%</text>
+  <text x="1200" y="334" class="sub">Sat 06:00</text>
+  <text x="760" y="362" class="sub" style="fill:#c47a07">⚠ Empty by Thu 14:00 (2d 16h early · +23%)</text>
+
+  <!-- State 3: Limit reached -->
+  <rect class="card" x="664" y="396" width="732" height="98" rx="8"/>
+  <g>
+      <circle cx="710" cy="445" r="22" fill="none" stroke="#1d1f24" stroke-opacity="0.16" stroke-width="6"/>
+      <path d="M710.00 423.00A22 22 0 1 1 695.98 461.95" fill="none" stroke="#34d399" stroke-width="6"/>
+      <line x1="697.47" y1="458.34" x2="692.41" y2="463.73" stroke="#1d1f24" stroke-width="1.8"/>
+      <circle cx="710" cy="445" r="12" fill="none" stroke="#1d1f24" stroke-opacity="0.16" stroke-width="6"/>
+      <circle cx="710" cy="445" r="12" fill="none" stroke="#e86b55" stroke-width="6"/>
+      <line x1="703.29" y1="449.88" x2="697.30" y2="454.23" stroke="#1d1f24" stroke-width="1.8"/></g>
+  <text x="760" y="425" class="name" style="fill:#cf513c">Limit reached</text>
+  <text x="900" y="425" class="sub">used% ≥ 100% · panel pill shows "full"</text>
+  
+      <defs><clipPath id="clip-760-439"><rect x="760" y="439" width="360" height="12" rx="6"/></clipPath></defs>
+      <g clip-path="url(#clip-760-439)">
+        <rect x="760" y="439" width="360" height="12" fill="#22242a"/>
+        <rect x="760" y="439" width="234" height="12" fill="#5b606e"/>
+        <rect x="760" y="439" width="360" height="12" fill="#e86b55"/>
+      </g>
+      <rect x="991.5" y="436" width="5" height="18" rx="1.5" fill="#1d1f24"/>
+      <rect x="992.75" y="437" width="2.5" height="16" rx="1" fill="#ffffff"/>
+  <text x="1136" y="450" class="name" style="fill:#cf513c">100%</text>
+  <text x="1200" y="450" class="sub">↻ 21:00</text>
+  <text x="760" y="478" class="sub" style="fill:#cf513c">⚠ Limit reached · back in 1h 45m</text>
+</svg>
