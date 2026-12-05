@@ -119,64 +119,15 @@
     spacing: 8px;
 }
 
-.yb-prefs-head {
-    spacing: 8px;
-}
-
-.yb-prefs-title {
-    font-size: 0.84em;
-    font-weight: bold;
-    color: #f3f4f6;
-}
-
 .yb-prefs-path {
     font-family: monospace;
-    font-size: 0.72em;
-    color: #9ca3af;
-    background-color: rgba(255, 255, 255, 0.06);
-    border-radius: 5px;
-    padding: 2px 6px;
-}
-
-.yb-prefs-row {
-    spacing: 6px;
-}
-
-.yb-pref-chip {
-    background-color: #2b2d32;
-    border: 1px solid rgba(255, 255, 255, 0.06);
-    border-radius: 9px;
-    padding: 6px 7px;
-}
-
-.yb-pref-chip:hover {
-    background-color: #34373e;
-    border-color: rgba(255, 255, 255, 0.14);
-}
-
-.yb-pref-chip-inner {
-    spacing: 5px;
-}
-
-.yb-pref-icon {
-    icon-size: 13px;
-}
-
-.yb-pref-label {
-    font-size: 0.8em;
-    font-weight: bold;
-    color: #f3f4f6;
+    font-size: 0.7em;
+    color: #6b7280;
 }
 
 .yb-switch {
     width: 26px;
     height: 15px;
-}
-
-.yb-profiles-section {
-    padding-top: 8px;
-    border-top: 1px solid rgba(255, 255, 255, 0.08);
-    spacing: 6px;
 }
 
 .yb-profile-btn {
@@ -194,14 +145,6 @@
     background-color: #34373e;
     border-color: rgba(255, 255, 255, 0.14);
     color: #f3f4f6;
-}
-
-.yb-profile-active {
-    color: #34d399;
-}
-
-.yb-profile-remove:hover {
-    color: #fca5a5;
 }
 
 /* Provider cards */
@@ -296,30 +239,15 @@
 
 
 
-/* Collapsible 3P accordion */
-.yb-accordion-wrap {
-    padding-top: 6px;
-    border-top: 1px solid rgba(255, 255, 255, 0.06);
-    spacing: 7px;
+/* 3P models section inside an Antigravity account */
+.yb-extra-wrap {
+    padding-top: 2px;
+    spacing: 6px;
 }
 
-.yb-accordion-btn {
-    padding: 2px 0;
-    border-radius: 6px;
-    text-align: left;
-}
-
-.yb-accordion-btn:hover .yb-accordion-label {
-    color: #d1d5db;
-}
-
-.yb-accordion-label {
-    font-size: 0.82em;
+.yb-extra-label {
+    font-size: 0.75em;
     color: #6b7280;
-}
-
-.yb-accordion-box {
-    spacing: 7px;
 }
 
 /* Idle footer */
@@ -338,13 +266,6 @@
     padding: 5px 8px;
     font-size: 0.8em;
     box-shadow: 0 6px 16px rgba(0, 0, 0, 0.5);
-}
-
-/* Which of a provider's profiles the top-bar pill is showing. */
-.yb-chip-dots {
-    font-size: 0.55em;
-    letter-spacing: 1px;
-    color: rgba(255, 255, 255, 0.7);
 }
 
 .yb-card-head-btn {
@@ -367,4 +288,133 @@
 .yb-card-subtitle {
     font-size: 0.85em;
     color: #9ca3af;
+}
+
+/* Provider card: header, then account rows separated by hairlines. */
+.yb-group {
+    spacing: 6px;
+}
+
+.yb-group-head {
+    spacing: 7px;
+}
+
+.yb-group-rows {
+    spacing: 6px;
+}
+
+/* Each account is an inset panel, so several accounts read as separate blocks. */
+.yb-acct {
+    background-color: rgba(255, 255, 255, 0.035);
+    border-radius: 8px;
+    padding: 8px 10px;
+    spacing: 7px;
+}
+
+.yb-card-account {
+    color: #f3f4f6;
+    font-size: 0.9em;
+    font-weight: bold;
+}
+
+/* "→ other-account (39%)": where to switch when the active account is limited. */
+.yb-switch-hint {
+    font-size: 0.8em;
+    font-weight: bold;
+    color: #34d399;
+}
+
+.yb-stale {
+    color: #f59e0b;
+}
+
+.yb-acct-actions {
+    spacing: 4px;
+}
+
+.yb-acct-btn {
+    font-size: 0.75em;
+    padding: 1px 7px;
+}
+
+/* Settings: one card per provider */
+.yb-set-card {
+    background-color: #2b2d32;
+    border: 1px solid rgba(255, 255, 255, 0.06);
+    border-radius: 10px;
+    padding: 8px 10px;
+    spacing: 4px;
+}
+
+.yb-set-head {
+    spacing: 7px;
+}
+
+.yb-set-toggle {
+    padding: 0;
+}
+
+.yb-set-accounts {
+    spacing: 1px;
+    padding-left: 22px;
+}
+
+.yb-set-row {
+    spacing: 8px;
+    padding: 2px 0;
+    min-height: 22px;
+}
+
+.yb-set-name {
+    font-size: 0.85em;
+    color: #d1d5db;
+}
+
+.yb-set-name-active {
+    color: #f3f4f6;
+    font-weight: bold;
+}
+
+.yb-set-active {
+    font-size: 0.75em;
+    color: #34d399;
+}
+
+.yb-set-link {
+    font-size: 0.78em;
+    color: #9ca3af;
+    padding: 1px 6px;
+    border-radius: 6px;
+}
+
+.yb-set-link:hover {
+    color: #f3f4f6;
+    background-color: rgba(255, 255, 255, 0.08);
+}
+
+.yb-set-remove:hover {
+    color: #fca5a5;
+}
+
+.yb-set-links {
+    spacing: 2px;
+    padding-top: 2px;
+}
+
+.yb-set-links .yb-set-link {
+    padding-left: 0;
+}
+
+.yb-set-sep {
+    font-size: 0.78em;
+    color: #4b5563;
+}
+
+.yb-set-entry {
+    font-size: 0.85em;
+    padding: 1px 6px;
+    border-radius: 6px;
+    background-color: #1f2024;
+    border: 1px solid rgba(96, 165, 250, 0.6);
+    color: #f3f4f6;
 }

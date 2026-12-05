@@ -78,6 +78,10 @@ function provider(id, label, title, hint, data, now, buildWindows) {
     p.windows = buildWindows(data)
         .map(w => analyse(w, now, data.reportedAt))
         .sort((a, b) => a.order - b.order || a.key.localeCompare(b.key));
+    // A blocked weekly window makes that group's short windows irrelevant: hide them.
+    const blocked = new Set(p.windows
+        .filter(w => w.span >= DAY && w.tone === 'blocked').map(w => w.group));
+    p.windows = p.windows.filter(w => !(blocked.has(w.group) && w.span && w.span < DAY));
     p.missing = p.windows.length === 0;
     return p;
 }
@@ -408,17 +412,9 @@ class WindowRow {
         this._pct.text = w.state === 'known' ? Math.round(w.used) + '%'
             : w.state === 'amount' ? w.amount + ' left' : '—';
         this._pct.style_class = 'yb-pct yb-' + w.tone;
-        // The row itself carries the status: when it is back, or when it runs out at this pace.
-        if (w.tone === 'blocked' && w.reset) {
-            this._reset.text = 'back in ' + duration(w.reset - now);
-            this._reset.style_class = 'yb-reset yb-blocked';
-        } else if (w.tone === 'warning' && w.capAt) {
-            this._reset.text = 'empty in ~' + duration(w.capAt - now);
-            this._reset.style_class = 'yb-reset yb-warning';
-        } else {
-            this._reset.text = resetText(w.reset, now);
-            this._reset.style_class = 'yb-reset';
-        }
+        // Always the reset time; the tone colours it, and the tooltip explains the pace.
+        this._reset.text = resetText(w.reset, now);
+        this._reset.style_class = 'yb-reset' + (w.tone === 'normal' ? '' : ' yb-' + w.tone);
         const dimmed = w.state === 'elapsed' || (dimZero && w.state === 'known' && w.used === 0);
         this.box.opacity = dimmed ? 145 : 255;
         this._bar.queue_repaint();
@@ -428,52 +424,33 @@ class WindowRow {
 class ProviderCard {
     constructor(parent, id, iconPath, tooltip) {
         this._tooltip = tooltip;
-        this._expanded3p = false;
         this._primarySig = '';
         this._extraSig = '';
         this._primaryRows = [];
         this._extraRows = [];
 
-        this.box = vbox('yb-card');
+        // One account inside its provider card: name | sync age, then the full rows.
+        this.box = vbox('yb-acct');
         parent.add_child(this.box);
-
-        this._userExpanded = null; // null = follow the compact default
-        this._collapsible = false;
         this.severity = 0;
         this.urgency = 0;
 
-        // Header: colored symbolic logo + service name | summary | sync age.
-        // Clicking it expands or collapses a compact card.
-        this._headBtn = new St.Button({style_class: 'yb-card-head-btn', x_expand: true,
-            x_align: Clutter.ActorAlign.FILL, can_focus: true});
-        this._headBtn.connect('clicked', () => {
-            if (!this._collapsible) return;
-            this._userExpanded = !this._expanded;
-            this._applyExpanded();
-        });
         const head = new St.BoxLayout({style_class: 'yb-card-head', x_expand: true});
-        const nameBox = new St.BoxLayout({style_class: 'yb-card-name', x_expand: true, y_align: Clutter.ActorAlign.CENTER});
-        const icon = new St.Icon({
-            gicon: Gio.icon_new_for_string(iconPath),
-            style_class: 'yb-card-icon yb-icon-' + id,
-            y_align: Clutter.ActorAlign.CENTER,
-        });
-        this._title = new St.Label({style_class: 'yb-card-title', y_align: Clutter.ActorAlign.CENTER});
-        this._title.clutter_text.ellipsize = Pango.EllipsizeMode.END;
-        this._subtitle = new St.Label({style_class: 'yb-card-subtitle', x_expand: true, y_align: Clutter.ActorAlign.CENTER, visible: false});
+        this._subtitle = new St.Label({style_class: 'yb-card-subtitle yb-card-account', x_expand: true,
+            y_align: Clutter.ActorAlign.CENTER});
         this._subtitle.clutter_text.ellipsize = Pango.EllipsizeMode.END;
-        nameBox.add_child(icon);
-        nameBox.add_child(this._title);
-        nameBox.add_child(this._subtitle);
         this._age = new St.Label({style_class: 'yb-sync', y_align: Clutter.ActorAlign.CENTER});
-        this._summary = new St.Label({style_class: 'yb-card-summary', y_align: Clutter.ActorAlign.CENTER, visible: false});
-        this._chevron = new St.Label({style_class: 'yb-sync', y_align: Clutter.ActorAlign.CENTER, visible: false});
-        head.add_child(nameBox);
-        head.add_child(this._summary);
+        // Use / Open for managed profiles, shown while the pointer is over the account.
+        this._actions = new St.BoxLayout({style_class: 'yb-acct-actions', visible: false});
+        this._useBtn = this._actionBtn('Use', () => this._onUse?.());
+        this._openBtn = this._actionBtn('Open', () => this._onOpen?.());
+        this.box.reactive = true;
+        this.box.track_hover = true;
+        this.box.connect('notify::hover', () => this._syncActions());
+        head.add_child(this._subtitle);
+        head.add_child(this._actions);
         head.add_child(this._age);
-        head.add_child(this._chevron);
-        this._headBtn.set_child(head);
-        this.box.add_child(this._headBtn);
+        this.box.add_child(head);
 
         this._body = vbox('yb-card-body');
         this.box.add_child(this._body);
@@ -482,32 +459,36 @@ class ProviderCard {
         this._primaryBox = vbox('yb-rows');
         this._body.add_child(this._primaryBox);
 
-        // Collapsible 3P accordion (Antigravity)
-        this._accordionWrap = vbox('yb-accordion-wrap');
-        this._accordionWrap.visible = false;
-        this._accordionBtn = new St.Button({
-            style_class: 'yb-accordion-btn',
-            x_expand: true,
-            x_align: Clutter.ActorAlign.FILL,
-            can_focus: true,
-        });
-        this._accordionLabel = new St.Label({
-            style_class: 'yb-accordion-label',
-            x_align: Clutter.ActorAlign.START,
-            x_expand: true,
-        });
-        this._accordionBtn.set_child(this._accordionLabel);
-        this._accordionBox = vbox('yb-accordion-box');
-        this._accordionBox.visible = false;
-        this._accordionBtn.connect('clicked', () => {
-            this._expanded3p = !this._expanded3p;
-            this._accordionBox.visible = this._expanded3p;
-            this._updateAccordionLabel();
-        });
-        this._accordionWrap.add_child(this._accordionBtn);
-        this._accordionWrap.add_child(this._accordionBox);
-        this._body.add_child(this._accordionWrap);
-        this._lastExtra = [];
+        // 3P models (Antigravity): always shown under a small label.
+        this._extraWrap = vbox('yb-extra-wrap');
+        this._extraWrap.visible = false;
+        this._extraLabel = new St.Label({text: '3P models', style_class: 'yb-extra-label'});
+        this._extraWrap.add_child(this._extraLabel);
+        this._extraBox = vbox('yb-rows');
+        this._extraWrap.add_child(this._extraBox);
+        this._body.add_child(this._extraWrap);
+    }
+
+    _actionBtn(label, action) {
+        const btn = new St.Button({label, style_class: 'yb-profile-btn yb-acct-btn', can_focus: true});
+        btn.connect('clicked', action);
+        this._actions.add_child(btn);
+        return btn;
+    }
+
+    _syncActions() {
+        const managed = Boolean(this._onOpen);
+        this._actions.visible = managed && this.box.hover;
+        this._useBtn.visible = managed && !this._active;
+    }
+
+    // active: the account the next session uses; onUse/onOpen: null for unmanaged accounts.
+    setProfile({active = false, onUse = null, onOpen = null} = {}) {
+        this._active = active;
+        this._onUse = onUse;
+        this._onOpen = onOpen;
+        this._subtitle.text = (active ? '● ' : '') + this._account;
+        this._syncActions();
     }
 
     _syncRows(container, windows, existing, prevSig) {
@@ -519,60 +500,24 @@ class ProviderCard {
         return {rows, sig};
     }
 
-    _updateAccordionLabel() {
-        const arrow = this._expanded3p ? '▾' : '▸';
-        const w = worst({windows: this._lastExtra});
-        let summary = '0% used';
-        let toneCls = '';
-        if (w) {
-            if (w.tone === 'blocked') {
-                summary = 'full';
-                toneCls = ' yb-blocked';
-            } else if (w.used > 0) {
-                summary = Math.round(w.used) + '% used';
-                if (w.tone === 'warning') toneCls = ' yb-warning';
-            }
-        }
-        this._accordionLabel.text = `${arrow} 3P Models (${summary})`;
-        this._accordionLabel.style_class = 'yb-accordion-label' + toneCls;
-    }
-
-    get _expanded() {
-        return !this._collapsible || (this._userExpanded ?? false);
-    }
-
-    _applyExpanded() {
-        const expanded = this._expanded;
-        this._body.visible = expanded;
-        this._summary.visible = !expanded;
-        this._chevron.visible = this._collapsible;
-        this._chevron.text = expanded ? '▾' : '▸';
-        if (!expanded) this._tooltip.hide();
-    }
-
-    // compact: several cards of one provider, so this one starts collapsed to a summary line.
-    update(p, enabled, now, clock, compact = false) {
+    update(p, enabled, now, clock) {
         const show = enabled && !p.missing;
         this.box.visible = show;
         if (!show) return;
 
-        this._title.text = p.title;
-        this._subtitle.text = p.subtitle ?? '';
-        this._subtitle.visible = Boolean(p.subtitle);
+        this._account = p.account || 'default';
+        this._subtitle.text = (this._active ? '● ' : '') + this._account;
         const age = now - p.reportedAt;
         const stale = age > HOUR;
-        this._age.text = age < MIN ? 'just now' : (stale ? 'last seen ' : '') + duration(age) + ' ago';
-        this.box.opacity = stale ? 150 : 255;
+        // Stale: say so in the header and grey out only the numbers below it.
+        this._age.text = stale ? 'stale · ' + duration(age) + ' ago'
+            : age < MIN ? 'just now' : duration(age) + ' ago';
+        this._age.style_class = stale ? 'yb-sync yb-stale' : 'yb-sync';
+        this._body.opacity = stale ? 110 : 255;
 
         const w0 = worst(primaryOf(p));
         this.severity = {blocked: 2, warning: 1}[w0?.tone] ?? 0;
         this.urgency = w0?.used ?? 0;
-        this._collapsible = compact;
-        this._summary.text = p.windows.filter(w => w.group !== '3p' && w.state === 'known')
-            .map(w => (w.tag.match(/\d+\s*[hd]\b/)?.[0].replace(/\s/g, '') ?? w.tag) + ' ' + Math.round(w.used) + '%')
-            .join(' · ');
-        this._summary.style_class = 'yb-card-summary yb-' + (w0?.tone ?? 'dim');
-        this._applyExpanded();
 
         const primary = p.windows.filter(w => w.group !== '3p');
         const extra = p.windows.filter(w => w.group === '3p');
@@ -582,16 +527,16 @@ class ProviderCard {
         this._primarySig = ps.sig;
         primary.forEach((w, i) => this._primaryRows[i].update(w, now, clock, false));
 
-        // Collapsible 3P section
-        this._lastExtra = extra;
-        this._accordionWrap.visible = extra.length > 0;
+        this._extraWrap.visible = extra.length > 0;
+        // Untouched 3P models collapse to one dim line instead of empty bars.
+        const unused = extra.every(w => w.state !== 'known' || w.used === 0);
+        this._extraLabel.text = unused ? '3P models · unused' : '3P models';
+        this._extraBox.visible = !unused;
         if (extra.length > 0) {
-            const es = this._syncRows(this._accordionBox, extra, this._extraRows, this._extraSig);
+            const es = this._syncRows(this._extraBox, extra, this._extraRows, this._extraSig);
             this._extraRows = es.rows;
             this._extraSig = es.sig;
             extra.forEach((w, i) => this._extraRows[i].update(w, now, clock, true));
-            this._accordionBox.visible = this._expanded3p;
-            this._updateAccordionLabel();
         }
     }
 }
@@ -674,9 +619,9 @@ function pillSwitch(getActive) {
 }
 
 const PREF_ITEMS = [
-    {id: 'claude', label: 'Claude'},
+    {id: 'claude', label: 'Claude Code'},
     {id: 'codex', label: 'Codex'},
-    {id: 'antigravity', label: 'AGY'},
+    {id: 'antigravity', label: 'Antigravity'},
 ];
 
 // Top bar pill: "<logo> ◎ 59%" per enabled provider, tinted amber/coral on warning/blocked.
@@ -684,7 +629,7 @@ const PREF_ITEMS = [
 const CHIP_QUIET_BELOW = 50;
 
 class PanelChip {
-    // onHover(hovered) pauses rotation; onScroll(step) moves to the next/previous profile.
+    // onHover(hovered) is unused now; onScroll(step) moves to the next/previous profile.
     constructor(parent, iconPath, onHover, onScroll) {
         this.box = new St.BoxLayout({style_class: 'yb-pill', y_align: Clutter.ActorAlign.CENTER,
             reactive: true, track_hover: true});
@@ -696,8 +641,7 @@ class PanelChip {
         });
         this._rings = usageRings(() => this._pair);
         this._pct = new St.Label({style_class: 'yb-chip-pct', y_align: Clutter.ActorAlign.CENTER});
-        this._dots = new St.Label({style_class: 'yb-chip-dots', y_align: Clutter.ActorAlign.CENTER, visible: false});
-        for (const a of [logo, this._rings, this._pct, this._dots]) this.box.add_child(a);
+        for (const a of [logo, this._rings, this._pct]) this.box.add_child(a);
         this.box.connect('notify::hover', () => onHover(this.box.hover));
         this.box.connect('scroll-event', (_actor, event) => {
             const dir = event.get_scroll_direction();
@@ -711,8 +655,8 @@ class PanelChip {
         parent.add_child(this.box);
     }
 
-    // index/count: position of this profile among the provider's profiles (dots when count > 1).
-    update(p, enabled, {index = 0, count = 1, name = ''} = {}) {
+    // name: which profile the chip is showing (for the accessible name).
+    update(p, enabled, {name = ''} = {}) {
         const show = enabled && !p.missing;
         this.box.visible = show;
         if (!show) return;
@@ -726,8 +670,6 @@ class PanelChip {
         this._pct.text = percent;
         this._pct.style_class = 'yb-chip-pct yb-' + (w ? tone : 'dim');
         this._pct.visible = !w || tone !== 'normal' || w.used >= CHIP_QUIET_BELOW;
-        this._dots.visible = count > 1;
-        this._dots.text = Array.from({length: count}, (_, i) => i === index ? '●' : '○').join('');
         const prefix = tone === 'blocked' ? 'limit reached, ' : tone === 'warning' ? 'warning, ' : '';
         this.box.accessible_name = (name ? name + ': ' : '') + prefix + percent + ' used';
         this._rings.queue_repaint();
@@ -836,53 +778,34 @@ class Indicator extends PanelMenu.Button {
         this._helpBox.add_child(helpBody);
         root.add_child(this._helpBox);
 
-        // Inline collapsible preferences drawer (matches README showcase)
+        // Settings drawer: one card per provider (toggle in the header, accounts below),
+        // mirroring the provider cards, and the prefs file path as a dim footer.
         this._prefsBox = vbox('yb-prefs-box');
         this._prefsBox.visible = false;
-        const prefsHead = new St.BoxLayout({style_class: 'yb-prefs-head', x_expand: true});
-        const prefsTitle = new St.Label({
-            text: 'Agents',
-            style_class: 'yb-prefs-title',
-            x_expand: true,
-            y_align: Clutter.ActorAlign.CENTER,
-        });
-        const displayPrefsPath = PREFS_PATH.startsWith(HOME)
-            ? '~' + PREFS_PATH.slice(HOME.length) : PREFS_PATH;
-        const prefsPath = new St.Label({
-            text: displayPrefsPath,
-            style_class: 'yb-prefs-path',
-            y_align: Clutter.ActorAlign.CENTER,
-        });
-        prefsHead.add_child(prefsTitle);
-        prefsHead.add_child(prefsPath);
-        this._prefsBox.add_child(prefsHead);
-
-        const prefsRow = new St.BoxLayout({style_class: 'yb-prefs-row', x_expand: true});
         this._prefState = {claude: true, codex: true, antigravity: true};
         this._prefSwitches = {};
+        this._profileBoxes = {};
+        this._setRefresh = {};
+        this._profileSignatures = {};
+        this._profileMessages = {};
         for (const item of PREF_ITEMS) {
-            const btn = new St.Button({
-                style_class: 'yb-pref-chip',
-                x_expand: true,
-                x_align: Clutter.ActorAlign.FILL,
-                can_focus: true,
-            });
-            const inner = new St.BoxLayout({style_class: 'yb-pref-chip-inner', x_expand: true});
-            const ic = new St.Icon({
+            const card = vbox('yb-set-card');
+            const head = new St.BoxLayout({style_class: 'yb-set-head', x_expand: true});
+            head.add_child(new St.Icon({
                 gicon: Gio.icon_new_for_string(this._logo(item.id)),
-                style_class: 'yb-pref-icon yb-icon-' + item.id,
+                style_class: 'yb-card-icon yb-icon-' + item.id,
                 y_align: Clutter.ActorAlign.CENTER,
-            });
-            const lbl = new St.Label({
-                text: item.label,
-                style_class: 'yb-pref-label',
-                x_expand: true,
-                y_align: Clutter.ActorAlign.CENTER,
-            });
+            }));
+            head.add_child(new St.Label({text: item.label, style_class: 'yb-card-title', x_expand: true,
+                y_align: Clutter.ActorAlign.CENTER}));
+            const refresh = new St.Button({label: '↻', style_class: 'yb-set-link', can_focus: true,
+                visible: false, accessible_name: 'Refresh quota'});
+            head.add_child(refresh);
+            this._setRefresh[item.id] = refresh;
             const sw = pillSwitch(() => this._prefState[item.id]);
-            for (const c of [ic, lbl, sw]) inner.add_child(c);
-            btn.set_child(inner);
-            btn.connect('clicked', () => {
+            const toggle = new St.Button({child: sw, style_class: 'yb-set-toggle', can_focus: true,
+                accessible_name: 'Show ' + item.label});
+            toggle.connect('clicked', () => {
                 const next = {...this._prefState, [item.id]: !this._prefState[item.id]};
                 this._prefState = next;
                 try {
@@ -894,17 +817,17 @@ class Indicator extends PanelMenu.Button {
                 }
                 this._refresh();
             });
+            head.add_child(toggle);
             this._prefSwitches[item.id] = sw;
-            prefsRow.add_child(btn);
+            card.add_child(head);
+            this._profileBoxes[item.id] = vbox('yb-set-accounts');
+            card.add_child(this._profileBoxes[item.id]);
+            this._prefsBox.add_child(card);
         }
-        this._prefsBox.add_child(prefsRow);
-        this._profileBoxes = {};
-        this._profileSignatures = {};
-        this._profileMessages = {};
-        for (const kind of PROFILE_KINDS) {
-            this._profileBoxes[kind.id] = vbox('yb-profiles-section');
-            this._prefsBox.add_child(this._profileBoxes[kind.id]);
-        }
+        const displayPrefsPath = PREFS_PATH.startsWith(HOME)
+            ? '~' + PREFS_PATH.slice(HOME.length) : PREFS_PATH;
+        this._prefsBox.add_child(new St.Label({text: displayPrefsPath, style_class: 'yb-prefs-path',
+            x_align: Clutter.ActorAlign.CENTER}));
         root.add_child(this._prefsBox);
         this._profileBusy = false;
         this._profileCancellable = new Gio.Cancellable();
@@ -949,17 +872,40 @@ class Indicator extends PanelMenu.Button {
 
         this._rotation = 0;
         this._chipHovered = false;
-        this._rotateTimer = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 10, () => {
-            if (this._chipHovered) return GLib.SOURCE_CONTINUE;
-            this._rotation++;
-            this._refresh();
-            return GLib.SOURCE_CONTINUE;
-        });
         this._timer = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 20, () => {
             this._refresh();
             return GLib.SOURCE_CONTINUE;
         });
         this._refresh();
+    }
+
+    // One card per provider: header on top, account rows stacked inside it.
+    _group(id) {
+        this._groups ??= {};
+        if (!this._groups[id]) {
+            const box = vbox('yb-card yb-group');
+            const head = new St.BoxLayout({style_class: 'yb-group-head', x_expand: true});
+            head.add_child(new St.Icon({gicon: Gio.icon_new_for_string(this._logo(id)),
+                style_class: 'yb-card-icon yb-icon-' + id, y_align: Clutter.ActorAlign.CENTER}));
+            const label = new St.Label({style_class: 'yb-card-title', x_expand: true,
+                y_align: Clutter.ActorAlign.CENTER});
+            const hint = new St.Label({style_class: 'yb-switch-hint', y_align: Clutter.ActorAlign.CENTER,
+                visible: false});
+            head.add_child(label);
+            head.add_child(hint);
+            const rows = vbox('yb-group-rows');
+            box.add_child(head);
+            box.add_child(rows);
+            box.visible = false;
+            this._cardsWrap.add_child(box);
+            this._groups[id] = {box, label, hint, rows};
+        }
+        return this._groups[id];
+    }
+
+    _isManaged(acc) {
+        const kind = PROFILE_KINDS.find(k => k.id === acc.id);
+        return Boolean(kind && acc.name && acc.path.startsWith(kind.root + '/'));
     }
 
     _clearAccounts() {
@@ -1015,57 +961,102 @@ class Indicator extends PanelMenu.Button {
         const obj = state.obj ?? {active: null, accounts: {}};
         const entries = Object.entries(obj.accounts ?? {}).filter(([name]) =>
             /^[A-Za-z0-9][A-Za-z0-9_-]{0,47}$/.test(name));
+        this._activeProfile ??= {};
+        this._activeProfile[kind.id] = typeof obj.active === 'string' ? obj.active : null;
         const message = this._profileMessages[kind.id] ?? '';
+        const command = args => this._profileCommand(kind, args);
+        const refresh = this._setRefresh[kind.id];
+        if (kind.refreshable && !refresh._wired) {
+            refresh.connect('clicked', () => command(['quota']));
+            refresh._wired = true;
+        }
+        refresh.visible = Boolean(kind.refreshable && enabled && entries.length);
+        refresh.reactive = !this._profileBusy;
         const signature = JSON.stringify([obj, this._profileBusy, message]);
         if (signature !== this._profileSignatures[kind.id]) {
             box.destroy_all_children();
-            const command = args => this._profileCommand(kind, args);
-            const button = (parent, label, action, extra = {}) => {
-                const btn = new St.Button({
-                    label,
-                    style_class: extra.styleClass ?? 'yb-profile-btn',
-                    can_focus: true,
-                    reactive: !this._profileBusy,
-                    x_expand: Boolean(extra.expand),
-                    x_align: extra.expand ? Clutter.ActorAlign.FILL : Clutter.ActorAlign.CENTER,
-                });
-                if (extra.alignStart && btn.get_child())
-                    btn.get_child().x_align = Clutter.ActorAlign.START;
-                if (extra.accessibleName) btn.accessible_name = extra.accessibleName;
+            const button = (parent, label, action, styleClass, accessibleName = null) => {
+                const btn = new St.Button({label, style_class: styleClass, can_focus: true,
+                    reactive: !this._profileBusy, y_align: Clutter.ActorAlign.CENTER});
+                if (accessibleName) btn.accessible_name = accessibleName;
                 btn.connect('clicked', action);
                 parent.add_child(btn);
+                return btn;
             };
-            const header = new St.BoxLayout({style_class: 'yb-prefs-row', x_expand: true});
-            header.add_child(new St.Label({text: kind.label, x_expand: true,
-                y_align: Clutter.ActorAlign.CENTER, style_class: 'yb-prefs-title'}));
-            button(header, '+ Add', () => command(['terminal', 'add']));
-            if (kind.importable) {
-                button(header, 'Import', () => {
-                    let name = 'imported';
-                    for (let suffix = 2; Object.hasOwn(obj.accounts ?? {}, name); suffix++)
-                        name = 'imported-' + suffix;
-                    command(['import-current', name]);
-                }, {accessibleName: 'Import current account'});
-            }
-            if (kind.refreshable)
-                button(header, '↻', () => command(['quota']), {accessibleName: 'Refresh quota'});
-            box.add_child(header);
-            for (const [name, meta] of entries) {
-                const row = new St.BoxLayout({style_class: 'yb-prefs-row', x_expand: true});
-                button(row, (obj.active === name ? '● ' : '○ ') + name,
-                    () => command(['use', name]),
-                    {expand: true, alignStart: true,
-                        styleClass: obj.active === name ? 'yb-profile-btn yb-profile-active' : 'yb-profile-btn'});
-                button(row, 'Open', () => command(['terminal', 'run', name]));
-                button(row, '×', () => command(['terminal', 'remove', name]),
-                    {styleClass: 'yb-profile-btn yb-profile-remove', accessibleName: 'Remove ' + name});
+            // Inline rename: the name becomes an entry; Enter saves, Esc or leaving it cancels.
+            const startRename = (row, label, name) => {
+                const entry = new St.Entry({text: name, style_class: 'yb-set-entry', x_expand: true,
+                    can_focus: true, y_align: Clutter.ActorAlign.CENTER});
+                label.visible = false;
+                row.insert_child_above(entry, label);
+                let finished = false;
+                const finish = save => {
+                    if (finished) return;
+                    finished = true;
+                    const next = entry.get_text().trim();
+                    entry.destroy();
+                    label.visible = true;
+                    if (save && next && next !== name) command(['rename', name, next]);
+                };
+                entry.clutter_text.connect('activate', () => finish(true));
+                entry.clutter_text.connect('key-press-event', (_a, event) => {
+                    if (event.get_key_symbol() !== Clutter.KEY_Escape) return Clutter.EVENT_PROPAGATE;
+                    finish(false);
+                    return Clutter.EVENT_STOP;
+                });
+                entry.clutter_text.connect('key-focus-out', () => finish(false));
+                entry.grab_key_focus();
+                entry.clutter_text.set_selection(0, -1);
+            };
+            const accountRow = (name, isActive, managed) => {
+                const row = new St.BoxLayout({style_class: 'yb-set-row', x_expand: true,
+                    reactive: true, track_hover: true});
+                const label = new St.Label({text: name, x_expand: true, y_align: Clutter.ActorAlign.CENTER,
+                    style_class: 'yb-set-name' + (isActive ? ' yb-set-name-active' : '')});
+                row.add_child(label);
+                if (isActive)
+                    row.add_child(new St.Label({text: '● active', style_class: 'yb-set-active',
+                        y_align: Clutter.ActorAlign.CENTER}));
+                else if (managed)
+                    button(row, 'Use', () => command(['use', name]), 'yb-set-link', 'Use ' + name);
+                if (managed) {
+                    // Rename and remove only appear on hover, away from Use.
+                    const rn = button(row, 'Rename', () => startRename(row, label, name),
+                        'yb-set-link', 'Rename ' + name);
+                    const rm = button(row, '×', () => command(['terminal', 'remove', name]),
+                        'yb-set-link yb-set-remove', 'Remove ' + name);
+                    const hoverOnly = [rn, rm];
+                    for (const b of hoverOnly) b.opacity = 0;
+                    row.connect('notify::hover', () => {
+                        for (const b of hoverOnly) b.opacity = row.hover ? 255 : 0;
+                    });
+                }
                 box.add_child(row);
+            };
+            // Claude and Codex keep their own default account; it is active when no profile is.
+            if (kind.id !== 'antigravity')
+                accountRow('default', !entries.some(([n]) => n === obj.active), false);
+            for (const [name, meta] of entries) {
+                accountRow(name, obj.active === name, true);
                 if (meta?.error) {
                     const error = new St.Label({text: name + ': ' + meta.error, style_class: 'yb-idle'});
                     error.clutter_text.line_wrap = true;
                     box.add_child(error);
                 }
             }
+            const links = new St.BoxLayout({style_class: 'yb-set-links'});
+            button(links, '+ Add account', () => command(['terminal', 'add']), 'yb-set-link');
+            if (kind.importable) {
+                links.add_child(new St.Label({text: '·', style_class: 'yb-set-sep',
+                    y_align: Clutter.ActorAlign.CENTER}));
+                button(links, 'Import current', () => {
+                    let name = 'imported';
+                    for (let suffix = 2; Object.hasOwn(obj.accounts ?? {}, name); suffix++)
+                        name = 'imported-' + suffix;
+                    command(['import-current', name]);
+                }, 'yb-set-link', 'Import current account');
+            }
+            box.add_child(links);
             const statusText = message || (state.error ? 'Cannot read account state.' : '');
             if (statusText) {
                 const label = new St.Label({text: statusText, style_class: 'yb-idle'});
@@ -1101,7 +1092,7 @@ class Indicator extends PanelMenu.Button {
                     }
                 }
                 const icon = this._logo(id);
-                const card = new ProviderCard(this._cardsWrap, id, icon, this._tooltip);
+                const card = new ProviderCard(this._group(id).rows, id, icon, this._tooltip);
                 const chip = new PanelChip(this._panel, icon,
                     hovered => {
                         this._chipHovered = hovered;
@@ -1152,21 +1143,41 @@ class Indicator extends PanelMenu.Button {
             loaded.push({acc, p});
         }
 
-        // One top-bar chip per provider; with several profiles it rotates every 10 s.
+        // Accounts per provider, most usable first: active, then fine < warning < blocked, then least used.
         const candidates = new Map();
         for (const item of loaded) {
             if (item.p.missing) continue;
             if (!candidates.has(item.acc.id)) candidates.set(item.acc.id, []);
             candidates.get(item.acc.id).push(item);
         }
-        // A profile at warning/blocked is pinned (most severe first) instead of rotating.
         const rank = x => ({blocked: 2, warning: 1}[worst(primaryOf(x.p))?.tone] ?? 0);
+        const used = x => worst(primaryOf(x.p))?.used ?? 0;
+        const isActive = new Map();
+        const best = new Map();
+        for (const [id, list] of candidates) {
+            const name = this._activeProfile?.[id] ?? null;
+            const act = list.find(x => name && x.acc.name === name && this._isManaged(x.acc))
+                ?? list.find(x => !this._isManaged(x.acc)) ?? (list.length === 1 ? list[0] : null);
+            if (act) isActive.set(act, true);
+            list.sort((a, b) => (isActive.get(b) ? 1 : 0) - (isActive.get(a) ? 1 : 0) ||
+                rank(a) - rank(b) || used(a) - used(b));
+            // When the active account is limited, point at the best other one.
+            if (act && rank(act) > 0) {
+                const alt = list.filter(x => x !== act && rank(x) < rank(act))
+                    .sort((a, b) => rank(a) - rank(b) || used(a) - used(b))[0];
+                if (alt) best.set(id, alt);
+            }
+        }
+        // Top-bar chip: the active account, or the suggested one when the active is blocked.
+        // Scrolling the chip browses the others.
         const chipOwner = new Map();
         for (const [id, list] of candidates) {
-            const urgent = list.filter(x => rank(x) > 0)
-                .sort((a, b) => rank(b) - rank(a) || (worst(primaryOf(b.p))?.used ?? 0) - (worst(primaryOf(a.p))?.used ?? 0));
+            const act = list.find(x => isActive.get(x));
+            const alt = best.get(id);
+            const base = act && rank(act) === 2 && alt ? alt : act ?? list[0];
             const n = list.length;
-            chipOwner.set(id, urgent[0] ?? list[((this._rotation % n) + n) % n]);
+            const i = list.indexOf(base) + this._rotation;
+            chipOwner.set(id, list[((i % n) + n) % n]);
         }
 
         const active = [];
@@ -1174,31 +1185,59 @@ class Indicator extends PanelMenu.Button {
             const {acc, p} = item;
             const group = candidates.get(acc.id) ?? [];
             // Title = provider; subtitle = which account (and plan for Antigravity).
-            const account = acc.name || (group.length > 1 ? 'default' : '');
+            const account = acc.name || (p.email ? p.email.split('@')[0] : 'default');
+            p.account = account;
             p.subtitle = [account, acc.id === 'antigravity' ? p.planTier : ''].filter(Boolean).join(' · ');
             active.push(p);
-            acc.card.update(p, true, now, clock, group.length > 1);
+            acc.card.update(p, true, now, clock);
+            const kind = PROFILE_KINDS.find(k => k.id === acc.id);
+            const managed = this._isManaged(acc);
+            acc.card.setProfile({
+                active: isActive.get(item) === true && group.length > 1,
+                onUse: managed ? () => this._profileCommand(kind, ['use', acc.name]) : null,
+                onOpen: managed ? () => this._profileCommand(kind, ['terminal', 'run', acc.name]) : null,
+            });
             if (chipOwner.get(acc.id) === item) {
                 const label = acc.name || (p.email ? p.email.split('@')[0] : 'default');
-                acc.chip.update(p, true, {index: group.indexOf(item), count: group.length, name: label});
+                acc.chip.update(p, true, {name: label});
             }
             else
                 acc.chip.box.visible = false;
         }
 
-        // Cards: providers grouped, most urgent provider first; inside a provider,
-        // blocked > warning > fine, then highest usage.
+        // Provider cards: most urgent provider first; accounts inside in the order above.
         const order = id => PREF_ITEMS.findIndex(x => x.id === id);
         const providerSeverity = new Map();
         for (const {id, card} of this._accounts) {
             if (card.box.visible)
                 providerSeverity.set(id, Math.max(providerSeverity.get(id) ?? 0, card.severity));
         }
+        const pos = acc => (candidates.get(acc.id) ?? []).findIndex(x => x.acc === acc);
         const sorted = [...this._accounts].sort((a, b) =>
             (providerSeverity.get(b.id) ?? 0) - (providerSeverity.get(a.id) ?? 0) ||
-            order(a.id) - order(b.id) ||
-            b.card.severity - a.card.severity || b.card.urgency - a.card.urgency);
-        sorted.forEach(({card}, i) => this._cardsWrap.set_child_at_index(card.box, i));
+            order(a.id) - order(b.id) || pos(a) - pos(b));
+        // Providers in order of urgency; inside each provider card, accounts likewise.
+        let gi = 0;
+        const rowIndex = {};
+        for (const {id, card} of sorted) {
+            const g = this._group(id);
+            // A blocked account among several sinks to the bottom, dimmed.
+            card.box.opacity = card.severity === 2 && (candidates.get(id) ?? []).length > 1 ? 150 : 255;
+            const group = candidates.get(id) ?? [];
+            if (!(id in rowIndex)) {
+                rowIndex[id] = 0;
+                g.box.visible = Boolean(en[id]) && group.length > 0;
+                if (g.box.visible) {
+                    const plans = [...new Set(group.map(x => x.p.planTier).filter(Boolean))];
+                    g.label.text = group[0].p.title + (plans.length === 1 ? ' · ' + plans[0] : '');
+                    const alt = best.get(id);
+                    g.hint.text = alt ? `→ ${alt.p.account} (${Math.round(used(alt))}%)` : '';
+                    g.hint.visible = Boolean(alt);
+                }
+                this._cardsWrap.set_child_at_index(g.box, gi++);
+            }
+            g.rows.set_child_at_index(card.box, rowIndex[id]++);
+        }
 
         const anyVisible = active.some(p => !p.missing);
         this._empty.visible = !anyVisible;
@@ -1222,8 +1261,6 @@ class Indicator extends PanelMenu.Button {
     destroy() {
         this._destroyed = true;
         this._profileCancellable?.cancel();
-        if (this._rotateTimer) GLib.source_remove(this._rotateTimer);
-        this._rotateTimer = 0;
         if (this._timer) GLib.source_remove(this._timer);
         this._timer = 0;
         for (const {monitor, id} of this._monitors ?? []) {
