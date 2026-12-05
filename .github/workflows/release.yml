@@ -1,0 +1,32 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Pack and publish release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends gjs gnome-shell
+      - name: Run tests before release
+        run: |
+          python3 -m unittest discover -s tests -v
+          gjs -m tests/test_js.js
+      - name: Pack extension
+        run: ./scripts/pack.sh dist
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${{ github.ref_name }}" \
+            dist/yotsuburn@sotsuba.shell-extension.zip \
+            --title "${{ github.ref_name }}" \
+            --generate-notes

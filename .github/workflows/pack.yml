@@ -1,0 +1,27 @@
+name: Pack
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  pack:
+    name: Build extension zip
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install gnome-extensions CLI
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends gnome-shell
+      - name: Pack extension
+        run: ./scripts/pack.sh dist
+      - name: Verify zip contents
+        run: |
+          zip="dist/yotsuburn@sotsuba.shell-extension.zip"
+          test -f "$zip"
+          unzip -l "$zip"
+          ! unzip -Z1 "$zip" | grep -qE '^(tests|assets|\.github)/'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: yotsuburn-extension
+          path: dist/yotsuburn@sotsuba.shell-extension.zip

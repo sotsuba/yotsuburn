@@ -1,0 +1,44 @@
+name: Lint
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  python:
+    name: Ruff
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install ruff
+        run: pip install --no-cache-dir ruff
+      - name: Check Python files
+        run: ruff check --select E,F,W,I,B,UP,SIM --ignore E501 scripts/yotsu scripts/agy-keyring.py tests/test_profiles.py
+
+  shell:
+    name: ShellCheck
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run ShellCheck
+        run: shellcheck -x -P scripts antigravity-statusline.sh claude-statusline.sh scripts/pack.sh scripts/devkit.sh scripts/lib/*.sh
+
+  extension:
+    name: Extension checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate JSON files
+        run: |
+          jq empty metadata.json
+          jq empty prefs.json
+      - name: Reject deprecated GNOME 45+ globals
+        run: |
+          if grep -rnE '\blogError\s*\(' *.js; then
+            echo "Use console.error instead of deprecated logError()."
+            exit 1
+          fi
