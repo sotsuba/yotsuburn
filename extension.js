@@ -15,6 +15,8 @@ import {
     duration, resetText, spanTag, parseIsoUnix,
     analyse, worst, ringPair, tooltipFor,
 } from './pace.js';
+import {ResetNotifier, testNotification} from './notify.js';
+import {UNKNOWN, backAt} from './resets.js';
 import {loadPrefs, savePrefs, PREFS_DIR, PREFS_PATH} from './prefs-store.js';
 
 const HOME = GLib.get_home_dir();
@@ -49,6 +51,10 @@ function formatAgyTier(raw) {
 function primaryOf(p) {
     const windows = p.windows.filter(w => w.group !== '3p');
     return windows.some(w => w.state === 'known') ? {...p, windows} : p;
+}
+
+function backText(ts, now) {
+    return ts === UNKNOWN ? 'Limit reached' : 'Back in ' + duration(ts - now);
 }
 
 // ---------- sources ----------
@@ -455,6 +461,10 @@ class ProviderCard {
         this._body = vbox('yb-card-body');
         this.box.add_child(this._body);
 
+        // An exhausted pool shows only this countdown instead of its bars.
+        this._primaryBack = new St.Label({style_class: 'yb-back', visible: false});
+        this._body.add_child(this._primaryBack);
+
         // Primary rows
         this._primaryBox = vbox('yb-rows');
         this._body.add_child(this._primaryBox);
@@ -464,6 +474,8 @@ class ProviderCard {
         this._extraWrap.visible = false;
         this._extraLabel = new St.Label({text: '3P models', style_class: 'yb-extra-label'});
         this._extraWrap.add_child(this._extraLabel);
+        this._extraBack = new St.Label({style_class: 'yb-back', visible: false});
+        this._extraWrap.add_child(this._extraBack);
         this._extraBox = vbox('yb-rows');
         this._extraWrap.add_child(this._extraBox);
         this._body.add_child(this._extraWrap);
@@ -500,13 +512,22 @@ class ProviderCard {
         return {rows, sig};
     }
 
-    update(p, enabled, now, clock) {
-        const show = enabled && !p.missing;
+    // keepMissing: show the header (and Use / Open) even before the first report.
+    update(p, enabled, now, clock, keepMissing = false) {
+        const show = enabled && (!p.missing || keepMissing);
         this.box.visible = show;
         if (!show) return;
 
         this._account = p.account || 'default';
         this._subtitle.text = (this._active ? '● ' : '') + this._account;
+        this._body.visible = !p.missing;
+        if (p.missing) {
+            this._age.text = p.error ?? 'no report yet';
+            this._age.style_class = 'yb-sync';
+            this.severity = 0;
+            this.urgency = 0;
+            return;
+        }
         const age = now - p.reportedAt;
         const stale = age > HOUR;
         // Stale: say so in the header and grey out only the numbers below it.
@@ -527,11 +548,19 @@ class ProviderCard {
         this._primarySig = ps.sig;
         primary.forEach((w, i) => this._primaryRows[i].update(w, now, clock, false));
 
+        const primaryBack = backAt(primary);
+        this._primaryBox.visible = primaryBack === null;
+        this._primaryBack.visible = primaryBack !== null;
+        if (primaryBack !== null) this._primaryBack.text = backText(primaryBack, now);
+
         this._extraWrap.visible = extra.length > 0;
         // Untouched 3P models collapse to one dim line instead of empty bars.
         const unused = extra.every(w => w.state !== 'known' || w.used === 0);
         this._extraLabel.text = unused ? '3P models · unused' : '3P models';
-        this._extraBox.visible = !unused;
+        const extraBack = backAt(extra);
+        this._extraBox.visible = !unused && extraBack === null;
+        this._extraBack.visible = extraBack !== null;
+        if (extraBack !== null) this._extraBack.text = backText(extraBack, now);
         if (extra.length > 0) {
             const es = this._syncRows(this._extraBox, extra, this._extraRows, this._extraSig);
             this._extraRows = es.rows;
@@ -679,7 +708,7 @@ class PanelChip {
 
 const Indicator = GObject.registerClass(
 class Indicator extends PanelMenu.Button {
-    _init(extPath) {
+    _init(extPath, openPreferences) {
         super._init(0.5, 'yotsuburn');
         this._extPath = extPath;
         this._logo = id => GLib.build_filenamev([extPath, 'icons', id + '-symbolic.svg']);
@@ -829,6 +858,20 @@ class Indicator extends PanelMenu.Button {
             card.add_child(this._profileBoxes[item.id]);
             this._prefsBox.add_child(card);
         }
+        const picture = new St.Button({label: 'Notification picture…', style_class: 'yb-set-link',
+            can_focus: true, x_align: Clutter.ActorAlign.START});
+        picture.connect('clicked', () => {
+            this.menu.close();
+            openPreferences();
+        });
+        const test = new St.Button({label: 'Test notification', style_class: 'yb-set-link',
+            can_focus: true, x_align: Clutter.ActorAlign.START});
+        test.connect('clicked', () => {
+            this.menu.close();
+            testNotification();
+        });
+        this._prefsBox.add_child(picture);
+        this._prefsBox.add_child(test);
         const displayPrefsPath = PREFS_PATH.startsWith(HOME)
             ? '~' + PREFS_PATH.slice(HOME.length) : PREFS_PATH;
         this._prefsBox.add_child(new St.Label({text: displayPrefsPath, style_class: 'yb-prefs-path',
@@ -1121,8 +1164,8 @@ class Indicator extends PanelMenu.Button {
         for (const id of ['claude', 'codex', 'antigravity'])
             this._prefSwitches[id]?.queue_repaint();
 
-        // Antigravity cards come only from added profiles (or prefs.json). Claude and
-        // Codex keep their default ~/.claude / ~/.codex account next to added profiles.
+        // Cards come from added profiles (or prefs.json). Claude and Codex fall back to
+        // their default ~/.claude / ~/.codex account while no profile is added.
         const accounts = {...prefs.accounts};
         for (const kind of PROFILE_KINDS) {
             const managed = this._syncProfiles(kind, en[kind.id]);
@@ -1130,7 +1173,8 @@ class Indicator extends PanelMenu.Button {
                 accounts.antigravity ??= managed;
                 continue;
             }
-            const base = accounts[kind.id] ?? [{name: '', path: DEFAULT_PATHS[kind.id]}];
+            const base = accounts[kind.id] ??
+                (managed.length ? [] : [{name: '', path: DEFAULT_PATHS[kind.id]}]);
             accounts[kind.id] = [...base, ...managed.filter(m => !base.some(b => b.path === m.path))];
         }
         this._syncAccounts(accounts);
@@ -1147,16 +1191,25 @@ class Indicator extends PanelMenu.Button {
                 : acc.id === 'claude' ? loadClaude(acc.file, now) : loadAgy(acc.file, now);
             loaded.push({acc, p});
         }
+        this._notifier ??= new ResetNotifier();
+        this._notifier.update(loaded.map(({acc, p}) => ({
+            key: acc.id + '|' + acc.path,
+            name: PROFILE_KINDS.find(k => k.id === acc.id).cli + ' · ' + (acc.name || 'default'),
+            p,
+        })), now);
 
         // Accounts per provider, most usable first: active, then fine < warning < blocked, then least used.
+        // Blocked accounts instead go by which is usable again first.
         const candidates = new Map();
         for (const item of loaded) {
-            if (item.p.missing) continue;
+            // Managed profiles stay selectable before their first report.
+            if (item.p.missing && !this._isManaged(item.acc)) continue;
             if (!candidates.has(item.acc.id)) candidates.set(item.acc.id, []);
             candidates.get(item.acc.id).push(item);
         }
         const rank = x => ({blocked: 2, warning: 1}[worst(primaryOf(x.p))?.tone] ?? 0);
         const used = x => worst(primaryOf(x.p))?.used ?? 0;
+        const unblockAt = x => (x.p.missing ? null : backAt(primaryOf(x.p).windows)) ?? 0;
         const isActive = new Map();
         const best = new Map();
         for (const [id, list] of candidates) {
@@ -1165,10 +1218,11 @@ class Indicator extends PanelMenu.Button {
                 ?? list.find(x => !this._isManaged(x.acc)) ?? (list.length === 1 ? list[0] : null);
             if (act) isActive.set(act, true);
             list.sort((a, b) => (isActive.get(b) ? 1 : 0) - (isActive.get(a) ? 1 : 0) ||
-                rank(a) - rank(b) || used(a) - used(b));
+                a.p.missing - b.p.missing || rank(a) - rank(b) ||
+                unblockAt(a) - unblockAt(b) || used(a) - used(b));
             // When the active account is limited, point at the best other one.
             if (act && rank(act) > 0) {
-                const alt = list.filter(x => x !== act && rank(x) < rank(act))
+                const alt = list.filter(x => x !== act && !x.p.missing && rank(x) < rank(act))
                     .sort((a, b) => rank(a) - rank(b) || used(a) - used(b))[0];
                 if (alt) best.set(id, alt);
             }
@@ -1176,7 +1230,10 @@ class Indicator extends PanelMenu.Button {
         // Top-bar chip: the active account, or the suggested one when the active is blocked.
         // Scrolling the chip browses the others.
         const chipOwner = new Map();
-        for (const [id, list] of candidates) {
+        for (const [id, all] of candidates) {
+            // The chip needs numbers, so it only cycles through accounts with a report.
+            const list = all.filter(x => !x.p.missing);
+            if (!list.length) continue;
             const act = list.find(x => isActive.get(x));
             const alt = best.get(id);
             const base = act && rank(act) === 2 && alt ? alt : act ?? list[0];
@@ -1194,9 +1251,9 @@ class Indicator extends PanelMenu.Button {
             p.account = account;
             p.subtitle = [account, acc.id === 'antigravity' ? p.planTier : ''].filter(Boolean).join(' · ');
             active.push(p);
-            acc.card.update(p, true, now, clock);
             const kind = PROFILE_KINDS.find(k => k.id === acc.id);
             const managed = this._isManaged(acc);
+            acc.card.update(p, true, now, clock, managed);
             acc.card.setProfile({
                 active: isActive.get(item) === true && group.length > 1,
                 onUse: managed ? () => this._profileCommand(kind, ['use', acc.name]) : null,
@@ -1260,7 +1317,8 @@ class Indicator extends PanelMenu.Button {
             this._idleLabel.text = 'No coding agents enabled · click ⚙ to select providers.';
             this._idleLabel.visible = true;
         } else {
-            const idle = active.filter(p => p.missing);
+            // Managed profiles without a report already have their own card.
+            const idle = loaded.filter(x => x.p.missing && !this._isManaged(x.acc)).map(x => x.p);
             this._idleLabel.text = idle.map(p => p.title + (p.subtitle ? ' (' + p.subtitle + ')' : '') + ': ' +
                 (p.error ?? 'no report yet') + ' — ' + p.hint).join('\n');
             this._idleLabel.visible = idle.length > 0;
@@ -1290,7 +1348,7 @@ class Indicator extends PanelMenu.Button {
 
 export default class YotsuburnExtension extends Extension {
     enable() {
-        this._indicator = new Indicator(this.path);
+        this._indicator = new Indicator(this.path, () => this.openPreferences());
         Main.panel.addToStatusArea(this.uuid, this._indicator, 0, 'right');
     }
 
