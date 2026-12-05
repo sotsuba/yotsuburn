@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-# Antigravity CLI statusline script: caches quota telemetry to ~/.cache/antigravity-quota.json
-# for the GNOME top bar extension and prints a compact status line for the TUI.
+# Antigravity CLI statusline script: writes quota telemetry to $YOTSUBURN_AGY_CACHE (each
+# managed profile's quota.json, set by scripts/yotsu) for the GNOME extension, and prints
+# a compact status line for the TUI. Falls back to ~/.cache/antigravity-quota.json.
 set -u
 
 input=$(cat)
-cache_dir="${XDG_CACHE_HOME:-$HOME/.cache}"
-cache_file="$cache_dir/antigravity-quota.json"
+cache_file="${YOTSUBURN_AGY_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/antigravity-quota.json}"
+cache_dir=$(dirname -- "$cache_file")
 
 mapfile -t fields < <(jq -r '
   def quota_obj:

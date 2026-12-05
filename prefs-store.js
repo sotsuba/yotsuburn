@@ -37,7 +37,20 @@ export function normalizePrefs(raw, base = DEFAULT_PREFS) {
         else
             providers[id] = true;
     }
-    return {providers};
+    const accounts = {};
+    for (const id of PROVIDER_IDS) {
+        const entries = raw?.accounts?.[id] ?? base?.accounts?.[id];
+        if (!Array.isArray(entries)) continue;
+        const profiles = [];
+        for (const entry of entries) {
+            const name = typeof entry?.name === 'string' ? entry.name.trim() : '';
+            const path = typeof entry?.path === 'string' ? entry.path.trim() : '';
+            if (name && (path.startsWith('/') || path.startsWith('~/')))
+                profiles.push({name, path});
+        }
+        if (profiles.length) accounts[id] = profiles;
+    }
+    return {providers, accounts};
 }
 
 export function loadPrefs(extPath = null, userPath = PREFS_PATH) {

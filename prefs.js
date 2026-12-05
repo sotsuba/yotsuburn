@@ -17,7 +17,7 @@ const PROVIDERS = [
     {
         id: 'antigravity',
         title: 'Antigravity',
-        subtitle: 'Reads local cache at ~/.cache/antigravity-quota.json',
+        subtitle: 'Profiles added under Antigravity accounts',
     },
 ];
 
@@ -38,13 +38,15 @@ export default class YotsuburnPreferences extends ExtensionPreferences {
         for (const p of PROVIDERS) {
             const row = new Adw.SwitchRow({
                 title: p.title,
-                subtitle: p.subtitle,
+                subtitle: prefs.accounts[p.id]?.map(account => account.name).join(', ') ?? p.subtitle,
+                use_markup: false,
                 active: Boolean(prefs.providers[p.id]),
             });
             row.connect('notify::active', () => {
-                prefs.providers[p.id] = row.active;
                 try {
-                    savePrefs(prefs);
+                    const latest = loadPrefs(this.path);
+                    latest.providers[p.id] = row.active;
+                    savePrefs(latest);
                 } catch (e) {
                     logError(e, 'yotsuburn: save prefs');
                 }
@@ -60,7 +62,7 @@ export default class YotsuburnPreferences extends ExtensionPreferences {
             title: 'Configuration File',
         });
         infoGroup.add(new Adw.ActionRow({
-            title: 'JSON preferences',
+            title: 'JSON preferences and account sources',
             subtitle: displayPath,
             subtitle_selectable: true,
         }));

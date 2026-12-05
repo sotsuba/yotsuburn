@@ -31,18 +31,14 @@ export function formatClock(ts, now, clock12h) {
     return ts - now < DAY - HOUR ? time : at.format('%a ') + time;
 }
 
-export function resetText(ts, now, clock12h) {
+// Relative, like the other row statuses: "↻ in 4h 12m". Clock time stays in the tooltip.
+export function resetText(ts, now) {
     if (!ts) return '—';
-    const label = formatClock(ts, now, clock12h);
-    if (!label) return '—';
-    return ts - now < DAY - HOUR ? '↻ ' + label : label;
+    return ts <= now ? '↻ now' : '↻ in ' + duration(ts - now);
 }
 
 export function spanTag(seconds) {
-    if (seconds === 5 * HOUR) return '5h window';
-    if (seconds === 7 * DAY) return '7d window';
-    const unit = seconds % DAY === 0 ? seconds / DAY + 'd' : Math.round(seconds / HOUR) + 'h';
-    return unit + ' window';
+    return seconds % DAY === 0 ? seconds / DAY + 'd' : Math.round(seconds / HOUR) + 'h';
 }
 
 export function parseIsoUnix(iso) {
@@ -115,27 +111,14 @@ export function ringPair(p) {
     };
 }
 
-export function alertFor(w, now, clock12h) {
-    if (!w) return null;
-    if (w.tone === 'blocked') {
-        const suffix = w.reset ? ' · back in ' + duration(w.reset - now) : '';
-        return {tone: 'blocked', text: 'Limit reached' + suffix};
-    }
-    if (w.tone === 'warning') {
-        const plus = '+' + Math.round(w.ahead) + '%';
-        if (w.capAt && w.earlyBy) {
-            const at = formatClock(w.capAt, now, clock12h);
-            return {
-                tone: 'warning',
-                text: `Empty by ${at} (${duration(w.earlyBy)} early · ${plus})`,
-            };
-        }
-        return {tone: 'warning', text: `Over pace ${plus}`};
-    }
-    return null;
+// Hover text for a bar, with the reset as a clock time ("· resets Tue 16:01").
+export function tooltipFor(w, now, clock12h = false) {
+    const text = paceText(w, now);
+    const at = w?.reset && w.reset > now ? formatClock(w.reset, now, clock12h) : '';
+    return at ? `${text} · resets ${at}` : text;
 }
 
-export function tooltipFor(w, now) {
+function paceText(w, now) {
     if (!w) return '';
     if (w.state === 'elapsed') return 'Reset passed · refreshes on next report';
     if (w.state === 'amount') return `${w.amount} left in window`;

@@ -173,6 +173,37 @@
     height: 15px;
 }
 
+.yb-profiles-section {
+    padding-top: 8px;
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+    spacing: 6px;
+}
+
+.yb-profile-btn {
+    background-color: #2b2d32;
+    border: 1px solid rgba(255, 255, 255, 0.06);
+    border-radius: 7px;
+    padding: 4px 8px;
+    font-size: 0.78em;
+    font-weight: bold;
+    color: #d1d5db;
+    text-align: left;
+}
+
+.yb-profile-btn:hover {
+    background-color: #34373e;
+    border-color: rgba(255, 255, 255, 0.14);
+    color: #f3f4f6;
+}
+
+.yb-profile-active {
+    color: #34d399;
+}
+
+.yb-profile-remove:hover {
+    color: #fca5a5;
+}
+
 /* Provider cards */
 .yb-cards {
     spacing: 9px;
@@ -187,6 +218,7 @@
 }
 
 .yb-card-head {
+    spacing: 8px;
     padding-bottom: 2px;
 }
 
@@ -223,7 +255,7 @@
 }
 
 .yb-tag {
-    width: 5.5em;
+    width: 1.8em;
     font-size: 0.86em;
     color: #9ca3af;
 }
@@ -237,7 +269,7 @@
 }
 
 .yb-pct {
-    width: 2.7em;
+    width: 3.1em;
     text-align: right;
     font-size: 0.88em;
     font-weight: bold;
@@ -245,7 +277,8 @@
 }
 
 .yb-reset {
-    width: 4.9em;
+    /* Fits "empty in ~4d 18h" / "back in 5d 23h" / "↻ Sat 06:00". */
+    width: 8.6em;
     text-align: right;
     font-size: 0.78em;
     color: #6b7280;
@@ -259,35 +292,9 @@
 .yb-dim { color: rgba(255, 255, 255, 0.55); }
 
 /* Alert banner (Option C) */
-.yb-alert-warn {
-    background-color: rgba(245, 158, 11, 0.14);
-    border: 1px solid rgba(245, 158, 11, 0.28);
-    border-radius: 8px;
-    padding: 6px 9px;
-    spacing: 6px;
-    color: #fbbf24;
-    font-size: 0.82em;
-    font-feature-settings: "tnum";
-}
 
-.yb-alert-blocked {
-    background-color: rgba(232, 107, 85, 0.16);
-    border: 1px solid rgba(232, 107, 85, 0.30);
-    border-radius: 8px;
-    padding: 6px 9px;
-    spacing: 6px;
-    color: #fca5a5;
-    font-size: 0.82em;
-    font-feature-settings: "tnum";
-}
 
-.yb-alert-icon {
-    font-weight: bold;
-}
 
-.yb-alert-text {
-    font-weight: 500;
-}
 
 /* Collapsible 3P accordion */
 .yb-accordion-wrap {
@@ -331,4 +338,33 @@
     padding: 5px 8px;
     font-size: 0.8em;
     box-shadow: 0 6px 16px rgba(0, 0, 0, 0.5);
+}
+
+/* Which of a provider's profiles the top-bar pill is showing. */
+.yb-chip-dots {
+    font-size: 0.55em;
+    letter-spacing: 1px;
+    color: rgba(255, 255, 255, 0.7);
+}
+
+.yb-card-head-btn {
+    padding: 0;
+    border-radius: 6px;
+}
+
+.yb-card-head-btn:hover .yb-card-title {
+    color: #ffffff;
+}
+
+/* One-line usage shown when a card is collapsed. */
+.yb-card-summary {
+    font-size: 0.85em;
+    font-weight: bold;
+    font-feature-settings: "tnum";
+}
+
+/* Account (and plan) next to the provider name in a card header. */
+.yb-card-subtitle {
+    font-size: 0.85em;
+    color: #9ca3af;
 }

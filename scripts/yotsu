@@ -1,0 +1,489 @@
+#!/usr/bin/env python3
+"""Local Antigravity, Claude Code and Codex profiles. No third-party Python dependencies."""
+import argparse
+import contextlib
+import fcntl
+import json
+import os
+from pathlib import Path
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from datetime import datetime
+
+SCRIPT = Path(__file__).resolve()
+TOKEN = Path('.gemini/antigravity-cli/antigravity-oauth-token')
+
+
+def atomic_json(path, value):
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    fd, temporary = tempfile.mkstemp(dir=path.parent)
+    try:
+        with os.fdopen(fd, 'w') as stream:
+            json.dump(value, stream)
+            stream.write('\n')
+        os.replace(temporary, path)
+    finally:
+        if os.path.exists(temporary):
+            os.unlink(temporary)
+
+
+def read_json(path, default):
+    try:
+        return json.loads(path.read_text())
+    except FileNotFoundError:
+        return default
+
+
+def profile_name(value):
+    if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_-]{0,47}', value):
+        raise ValueError('Use 1–48 letters, digits, underscores or hyphens for the profile name.')
+    return value
+
+
+def validate_credential(payload):
+    try:
+        value = json.loads(payload)
+    except (ValueError, UnicodeError):
+        raise ValueError('Current Antigravity credential is not valid JSON.') from None
+    token = value.get('token') if isinstance(value, dict) else None
+    if not isinstance(token, dict) or not isinstance(token.get('access_token'), str) or not token['access_token']:
+        raise ValueError('Current Antigravity credential has no access token.')
+    return value
+
+
+def current_credential(source_home):
+    # agy prefers the desktop keyring over its file credential.
+    if os.environ.get('DBUS_SESSION_BUS_ADDRESS'):
+        try:
+            result = subprocess.run(['/usr/bin/python3', str(SCRIPT.parent / 'agy-keyring.py')],
+                                    capture_output=True, timeout=30, stdin=subprocess.DEVNULL)
+        except subprocess.TimeoutExpired:
+            raise ValueError('Keyring lookup timed out. Unlock your login keyring and retry.') from None
+        if result.returncode == 0:
+            return validate_credential(result.stdout), 'keyring'
+        if result.returncode != 3:
+            raise ValueError('Cannot read the desktop keyring. Unlock it and ensure python3-gi and '
+                             'gir1.2-secret-1 are installed.')
+    try:
+        return validate_credential((source_home / TOKEN).read_bytes()), 'file'
+    except FileNotFoundError:
+        raise ValueError('No existing Antigravity login found in the desktop keyring or ~/.gemini.') from None
+
+
+def quota_report(output):
+    """Parse agy's tab-separated /usage rows, preserving arbitrary pool names."""
+    quota = {}
+    for line in output.splitlines():
+        fields = line.strip().split('\t')
+        if len(fields) != 4:
+            continue
+        pool, window, remaining, reset = fields
+        if not re.fullmatch(r'\d+(?:\.\d+)?%', remaining):
+            continue
+        fraction = float(remaining[:-1]) / 100
+        if not 0 <= fraction <= 1:
+            continue
+        datetime.fromisoformat(reset.replace('Z', '+00:00'))
+        suffix = '5h' if re.search(r'5|five', window, re.I) else (
+            'weekly' if re.search(r'week|7', window, re.I) else window)
+        quota[f'{pool} {suffix}'] = {'remaining_fraction': fraction, 'reset_time': reset}
+    if not quota:
+        raise ValueError('agy returned no recognized quota rows; previous report was kept.')
+    return {'quota': quota, 'updated_at': int(time.time())}
+
+
+class Manager:
+    def __init__(self, root):
+        self.root = Path(root).expanduser().absolute()
+        self.root.mkdir(mode=0o700, parents=True, exist_ok=True)
+        os.chmod(self.root, 0o700)
+        self.state_path = self.root / 'state.json'
+
+    @contextlib.contextmanager
+    def locked(self, path=None, blocking=True):
+        with (path or self.root / 'manager.lock').open('a') as stream:
+            try:
+                fcntl.flock(stream, fcntl.LOCK_EX | (0 if blocking else fcntl.LOCK_NB))
+            except BlockingIOError:
+                raise ValueError('This profile is busy; close its running session and retry.') from None
+            try:
+                yield
+            finally:
+                fcntl.flock(stream, fcntl.LOCK_UN)
+
+    def state(self):
+        return read_json(self.state_path, {'active': None, 'accounts': {}})
+
+    def home(self, name):
+        return self.root / 'profiles' / profile_name(name)
+
+    def selected(self, name=None):
+        state = self.state()
+        name = name or state['active']
+        if not name or name not in state['accounts']:
+            raise ValueError('No such profile. Add an account first.')
+        return name
+
+    def environment(self, name):
+        home = self.home(name)
+        env = os.environ.copy()
+        env.update(HOME=str(home), DBUS_SESSION_BUS_ADDRESS='unix:path=/dev/null',
+                   YOTSUBURN_AGY_CACHE=str(home / 'quota.json'))
+        # Do not let inherited alternate auth select an unrelated account.
+        for key in ('AGY_ADC_AUTH', 'JETSKI_OAUTH_TOKEN', 'GOOGLE_APPLICATION_CREDENTIALS',
+                    'GEMINI_API_KEY', 'GOOGLE_API_KEY'):
+            env.pop(key, None)
+        for key, directory in [('XDG_CONFIG_HOME', '.config'), ('XDG_DATA_HOME', '.local/share'),
+                               ('XDG_CACHE_HOME', '.cache'), ('XDG_STATE_HOME', '.local/state')]:
+            env[key] = str(home / directory)
+        return env
+
+    def binary(self):
+        binary = shutil.which(os.environ.get('YOTSUBURN_AGY_BINARY', 'agy'))
+        if not binary:
+            raise ValueError('agy is not on PATH. Set YOTSUBURN_AGY_BINARY to its absolute path.')
+        return binary
+
+    cli = 'agy'
+    credential = TOKEN
+    login_hint = 'Complete the normal agy login, then exit agy to finish adding this account.'
+
+    def prepare(self, home):
+        settings = home / '.gemini/antigravity-cli/settings.json'
+        if not settings.exists():
+            atomic_json(settings, {'statusLine': {'command': shlex.quote(str(
+                SCRIPT.parent.parent / 'antigravity-statusline.sh'))}})
+
+    def login_command(self):
+        return [self.binary()]
+
+    def add(self, name):
+        if not sys.stdin.isatty():
+            raise ValueError('Adding an account requires an interactive terminal.')
+        name = profile_name(name)
+        home = self.home(name)
+        with self.locked():
+            if name in self.state()['accounts']:
+                raise ValueError('Profile already exists.')
+            home.mkdir(mode=0o700, parents=True, exist_ok=True)
+        with self.locked(home / 'session.lock', blocking=False):
+            self.prepare(home)
+            print(self.login_hint, flush=True)
+            result = subprocess.run(self.login_command(), env=self.environment(name), cwd=home)
+            if result.returncode or not (home / self.credential).is_file():
+                raise ValueError('Login did not finish with a saved credential. Retry add with the same name.')
+            with self.locked():
+                state = self.state()
+                state['accounts'][name] = {'created_at': int(time.time())}
+                state['active'] = state['active'] or name
+                atomic_json(self.state_path, state)
+
+    def use(self, name):
+        with self.locked():
+            name = self.selected(name)
+            state = self.state()
+            state['active'] = name
+            atomic_json(self.state_path, state)
+
+    def rename(self, old_name, new_name):
+        old_name = self.selected(old_name)
+        new_name = profile_name(new_name)
+        if old_name == new_name:
+            return
+        old_home = self.home(old_name)
+        new_home = self.home(new_name)
+        with self.locked(old_home / 'session.lock', blocking=False), self.locked():
+            state = self.state()
+            if new_name in state['accounts'] or new_home.exists():
+                raise ValueError('Profile already exists. Choose a new name.')
+            old_home.rename(new_home)
+            accounts = {}
+            for key, value in state['accounts'].items():
+                accounts[new_name if key == old_name else key] = value
+            state['accounts'] = accounts
+            if state['active'] == old_name:
+                state['active'] = new_name
+            try:
+                atomic_json(self.state_path, state)
+            except BaseException:
+                new_home.rename(old_home)
+                raise
+
+    def import_current(self, name):
+        name = profile_name(name)
+        source_home = Path.home()
+        with self.locked():
+            state = self.state()
+            home = self.home(name)
+            if name in state['accounts'] or home.exists():
+                raise ValueError('Profile already exists. Choose a new name.')
+            credential, backend = current_credential(source_home)
+            settings = read_json(source_home / '.gemini/antigravity-cli/settings.json', {})
+            if not isinstance(settings, dict):
+                raise ValueError('Current Antigravity settings must be a JSON object.')
+            settings['statusLine'] = {'command': shlex.quote(str(
+                SCRIPT.parent.parent / 'antigravity-statusline.sh'))}
+            source_cache = read_json(source_home / '.cache/antigravity-quota.json', {})
+            if isinstance(source_cache, dict) and isinstance(source_cache.get('email'), str):
+                email = source_cache['email'].strip().lower()
+            else:
+                email = ''
+            home.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            with tempfile.TemporaryDirectory(prefix='.import-', dir=home.parent) as temporary:
+                staged = Path(temporary) / 'profile'
+                atomic_json(staged / TOKEN, credential)
+                atomic_json(staged / '.gemini/antigravity-cli/settings.json', settings)
+                if isinstance(source_cache, dict) and isinstance(source_cache.get('quota'), dict) and source_cache['quota']:
+                    atomic_json(staged / 'quota.json', source_cache)
+                staged.rename(home)
+                meta = {'created_at': int(time.time()), 'imported_from': backend}
+                if email:
+                    meta['email'] = email
+                state['accounts'][name] = meta
+                state['active'] = state['active'] or name
+                try:
+                    atomic_json(self.state_path, state)
+                except BaseException:
+                    home.rename(staged)
+                    raise
+        print(f'Imported {name} from {backend}. Existing sessions are unchanged.')
+
+    def run(self, name, args):
+        name = self.selected(name)
+        with self.locked(self.home(name) / 'session.lock', blocking=False):
+            return subprocess.run([self.binary(), *args], env=self.environment(name)).returncode
+
+    def refresh(self, name=None):
+        names = [self.selected(name)] if name else list(self.state()['accounts'])
+        failures = []
+        for account in names:
+            home = self.home(account)
+            try:
+                with self.locked(home / 'session.lock', blocking=False):
+                    result = subprocess.run([self.binary(), '-p', '/usage'], env=self.environment(account),
+                                            cwd=home, capture_output=True, text=True, timeout=30)
+                    if result.returncode:
+                        raise ValueError('Quota refresh failed; open this profile to check its login.')
+                    report = quota_report(result.stdout)
+                    previous = read_json(home / 'quota.json', {})
+                    account_meta = self.state()['accounts'].get(account, {})
+                    email = (previous.get('email') if isinstance(previous, dict) else None) or account_meta.get('email')
+                    if isinstance(email, str) and email.strip():
+                        report['email'] = email.strip().lower()
+                    if isinstance(previous, dict) and isinstance(previous.get('plan_tier'), str) and previous['plan_tier'].strip():
+                        report['plan_tier'] = previous['plan_tier'].strip()
+                    atomic_json(home / 'quota.json', report)
+                error = None
+            except (ValueError, subprocess.TimeoutExpired) as exc:
+                error = str(exc)
+                failures.append(f'{account}: {error}')
+            with self.locked():
+                state = self.state()
+                if account in state['accounts']:
+                    state['accounts'][account]['error'] = error
+                    atomic_json(self.state_path, state)
+        if failures:
+            raise ValueError('\n'.join(failures))
+
+    def remove(self, name):
+        name = self.selected(name)
+        home = self.home(name)
+        with self.locked(home / 'session.lock', blocking=False), self.locked():
+            state = self.state()
+            recovery = self.root / 'removed'
+            recovery.mkdir(mode=0o700, exist_ok=True)
+            target = recovery / f'{name}-{time.time_ns()}'
+            home.rename(target)
+            del state['accounts'][name]
+            if state['active'] == name:
+                state['active'] = next(iter(state['accounts']), None)
+            try:
+                atomic_json(self.state_path, state)
+            except BaseException:
+                target.rename(home)
+                raise
+        print(f'Profile moved to {target}. Credentials are retained there; login was not revoked.')
+
+
+class ClaudeManager(Manager):
+    """Claude Code profiles: each profile is its own CLAUDE_CONFIG_DIR."""
+    cli = 'claude'
+    credential = Path('.credentials.json')
+    login_hint = 'Run /login in Claude Code, then exit it to finish adding this account.'
+
+    def environment(self, name):
+        home = self.home(name)
+        env = os.environ.copy()
+        env.update(CLAUDE_CONFIG_DIR=str(home), YOTSUBURN_CLAUDE_CACHE=str(home / 'quota.json'))
+        for key in ('ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN'):
+            env.pop(key, None)
+        return env
+
+    def binary(self):
+        binary = shutil.which(os.environ.get('YOTSUBURN_CLAUDE_BINARY', 'claude'))
+        if not binary:
+            raise ValueError('claude is not on PATH. Set YOTSUBURN_CLAUDE_BINARY to its absolute path.')
+        return binary
+
+    def prepare(self, home):
+        settings = home / 'settings.json'
+        if not settings.exists():
+            atomic_json(settings, {'statusLine': {'type': 'command', 'command': shlex.quote(str(
+                SCRIPT.parent.parent / 'claude-statusline.sh'))}})
+
+    def import_current(self, name):
+        raise ValueError('Import is not supported for Claude: a copied login is signed out when either copy refreshes.')
+
+    def refresh(self, name=None):
+        raise ValueError('Claude quota updates while you use the profile.')
+
+
+class CodexManager(Manager):
+    """Codex profiles: each profile is its own CODEX_HOME."""
+    cli = 'codex'
+    credential = Path('auth.json')
+    login_hint = 'Finish the Codex login in your browser.'
+
+    def environment(self, name):
+        env = os.environ.copy()
+        env['CODEX_HOME'] = str(self.home(name))
+        for key in ('OPENAI_API_KEY', 'CODEX_API_KEY'):
+            env.pop(key, None)
+        return env
+
+    def binary(self):
+        binary = shutil.which(os.environ.get('YOTSUBURN_CODEX_BINARY', 'codex'))
+        if not binary:
+            raise ValueError('codex is not on PATH. Set YOTSUBURN_CODEX_BINARY to its absolute path.')
+        return binary
+
+    def prepare(self, home):
+        home.mkdir(mode=0o700, parents=True, exist_ok=True)
+        config = home / 'config.toml'
+        if not config.exists():
+            # Keep the login in this profile's auth.json, never a shared keyring entry.
+            config.write_text('cli_auth_credentials_store = "file"\n')
+
+    def login_command(self):
+        return [self.binary(), 'login']
+
+    def import_current(self, name):
+        raise ValueError('Import is not supported for Codex: a copied login is signed out when either copy refreshes.')
+
+    def refresh(self, name=None):
+        raise ValueError('Codex quota updates while you use the profile.')
+
+
+MANAGERS = {'agy': Manager, 'claude': ClaudeManager, 'codex': CodexManager}
+
+
+def ddterm_command(command, title=None):
+    binary = shutil.which('com.github.amezin.ddterm')
+    if not binary:
+        candidate = Path.home() / '.local/share/gnome-shell/extensions/ddterm@amezin.github.com/bin/com.github.amezin.ddterm'
+        if candidate.is_file() and os.access(candidate, os.X_OK):
+            binary = str(candidate)
+    if not binary or not os.environ.get('DBUS_SESSION_BUS_ADDRESS'):
+        return None
+    try:
+        probe = subprocess.run(
+            ['gdbus', 'call', '--session', '--dest', 'org.freedesktop.DBus',
+             '--object-path', '/org/freedesktop/DBus', '--method', 'org.freedesktop.DBus.NameHasOwner',
+             'com.github.amezin.ddterm'],
+            capture_output=True, text=True, timeout=1, stdin=subprocess.DEVNULL)
+        if probe.returncode == 0 and '(true,)' in probe.stdout:
+            args = [binary, '--tab']
+            if title:
+                args.extend(['--title', title])
+            return [*args, '--', *command]
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return None
+
+
+def terminal_title(action, rest, manager):
+    target = rest[0] if rest and rest[0] != '--' and not rest[0].startswith('-') else None
+    cli = manager.cli
+    if action == 'run':
+        name = target or manager.state().get('active')
+        return f'{cli}: {name}' if name else cli
+    return f'{cli}: {action} {target}' if target else f'{cli}: {action}'
+
+
+def terminal_command(arguments, title=None):
+    command = [sys.executable, str(SCRIPT), *arguments]
+    ddterm = ddterm_command(command, title=title)
+    if ddterm:
+        return ddterm
+    for terminal, prefix in [('xdg-terminal-exec', []), ('gnome-terminal', ['--']),
+                             ('kgx', ['--']), ('xterm', ['-e'])]:
+        binary = shutil.which(terminal)
+        if binary:
+            return [binary, *prefix, *command]
+    raise ValueError('No supported terminal found. Install xdg-terminal-exec or GNOME Terminal.')
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--root', default=None)
+    parser.add_argument('provider', choices=list(MANAGERS))
+    parser.add_argument('action', nargs='?', default='run', choices=['add', 'import-current', 'list', 'use', 'rename', 'run', 'quota', 'remove', 'terminal'])
+    parser.add_argument('arguments', nargs=argparse.REMAINDER)
+    args = parser.parse_args()
+    root = args.root or str(Path(os.environ.get('XDG_DATA_HOME', str(Path.home() / '.local/share'))) / 'yotsuburn' / args.provider)
+    manager = MANAGERS[args.provider](root)
+    rest = args.arguments
+    if args.action == 'terminal':
+        action = rest[0] if rest else 'run'
+        if action not in ('add', 'run', 'remove'):
+            raise ValueError('Unsupported terminal action.')
+        title = terminal_title(action, rest[1:], manager)
+        subprocess.Popen(terminal_command(['--root', str(manager.root), args.provider, action, *rest[1:]], title=title),
+                         cwd=Path.home(), start_new_session=True, stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    elif args.action == 'add':
+        name = rest[0] if rest else input('Account name: ').strip()
+        manager.add(name)
+    elif args.action == 'import-current':
+        # Popup supplies a stable suggested name; CLI can choose any profile name.
+        manager.import_current(rest[0] if rest else 'imported')
+    elif args.action == 'list':
+        print(json.dumps(manager.state()))
+    elif args.action == 'use':
+        if not rest:
+            raise ValueError('Specify an account name.')
+        manager.use(rest[0])
+    elif args.action == 'rename':
+        if len(rest) < 2:
+            raise ValueError('Specify current and new account names.')
+        manager.rename(rest[0], rest[1])
+    elif args.action == 'run':
+        name = rest.pop(0) if rest and rest[0] != '--' and not rest[0].startswith('-') else None
+        if rest and rest[0] == '--':
+            rest.pop(0)
+        return manager.run(name, rest)
+    elif args.action == 'quota':
+        manager.refresh(rest[0] if rest else None)
+    elif args.action == 'remove':
+        if not rest:
+            raise ValueError('Specify an account name.')
+        if not sys.stdin.isatty() or input(f'Type {rest[0]} to remove this profile: ') != rest[0]:
+            raise ValueError('Removal cancelled.')
+        manager.remove(rest[0])
+    return 0
+
+
+if __name__ == '__main__':
+    os.umask(0o077)
+    try:
+        sys.exit(main())
+    except (ValueError, OSError, json.JSONDecodeError) as error:
+        print(f'yotsu: {error}', file=sys.stderr)
+        sys.exit(1)
+    except KeyboardInterrupt:
+        sys.exit(130)
