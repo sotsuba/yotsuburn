@@ -364,6 +364,28 @@ class ProfilesTest(unittest.TestCase):
         self.assertIn('personal', self.manager.state()['accounts'])
         self.assertTrue((self.manager.home('personal') / yotsu.TOKEN).is_file())
 
+    def test_prepare_links_dev_configs_without_overwriting_profile_files(self):
+        (self.default_home / '.gitconfig').write_text('[user]\n\tname = Test\n')
+        (self.default_home / '.ssh').mkdir()
+        (self.default_home / '.config/gh').mkdir(parents=True)
+        (self.default_home / '.config/gh/hosts.yml').write_text('github.com:\n')
+
+        personal = self.manager.home('personal')
+        (personal / '.gitconfig').write_text('[user]\n\tname = Custom\n')
+
+        self.manager.prepare(personal)
+        self.assertFalse((personal / '.gitconfig').is_symlink())
+        self.assertIn('Custom', (personal / '.gitconfig').read_text())
+        self.assertTrue((personal / '.ssh').is_symlink())
+        self.assertTrue((personal / '.ssh').samefile(self.default_home / '.ssh'))
+        self.assertTrue((personal / '.config/gh').is_symlink())
+        self.assertTrue((personal / '.config/gh').samefile(self.default_home / '.config/gh'))
+
+        work = self.manager.home('work')
+        self.manager.prepare(work)
+        self.assertTrue((work / '.gitconfig').is_symlink())
+        self.assertTrue((work / '.gitconfig').samefile(self.default_home / '.gitconfig'))
+
 
 class OtherProviderTests(unittest.TestCase):
     def setUp(self):
