@@ -153,11 +153,26 @@ class Manager:
     credential = TOKEN
     login_hint = 'Complete the normal agy login, then exit agy to finish adding this account.'
 
-    def prepare(self, home):
-        settings = home / '.gemini/antigravity-cli/settings.json'
-        if not settings.exists():
-            atomic_json(settings, {'statusLine': {'command': shlex.quote(str(
+    def link_settings(self, home):
+        """Share preferences with normal agy while keeping credentials in each home."""
+        shared = Path.home() / '.gemini/antigravity-cli/settings.json'
+        if not shared.exists():
+            atomic_json(shared, {'statusLine': {'type': 'command', 'command': shlex.quote(str(
                 SCRIPT.parent.parent / 'antigravity-statusline.sh'))}})
+        if not isinstance(read_json(shared, None), dict):
+            raise ValueError('Current Antigravity settings must be a JSON object.')
+        settings = home / '.gemini/antigravity-cli/settings.json'
+        settings.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if settings.is_symlink() and settings.resolve() == shared.resolve():
+            return
+        # Preserve local settings if agy or an older manager created a private file.
+        if settings.exists() or settings.is_symlink():
+            settings.rename(settings.with_name(f'settings.json.backup-{time.time_ns()}'))
+        settings.symlink_to(shared)
+
+    def prepare(self, home):
+        with self.locked():
+            self.link_settings(home)
 
     def login_command(self):
         return [self.binary()]
@@ -223,11 +238,6 @@ class Manager:
             if name in state['accounts'] or home.exists():
                 raise ValueError('Profile already exists. Choose a new name.')
             credential, backend = current_credential(source_home)
-            settings = read_json(source_home / '.gemini/antigravity-cli/settings.json', {})
-            if not isinstance(settings, dict):
-                raise ValueError('Current Antigravity settings must be a JSON object.')
-            settings['statusLine'] = {'command': shlex.quote(str(
-                SCRIPT.parent.parent / 'antigravity-statusline.sh'))}
             source_cache = read_json(source_home / '.cache/antigravity-quota.json', {})
             if isinstance(source_cache, dict) and isinstance(source_cache.get('email'), str):
                 email = source_cache['email'].strip().lower()
@@ -237,7 +247,7 @@ class Manager:
             with tempfile.TemporaryDirectory(prefix='.import-', dir=home.parent) as temporary:
                 staged = Path(temporary) / 'profile'
                 atomic_json(staged / TOKEN, credential)
-                atomic_json(staged / '.gemini/antigravity-cli/settings.json', settings)
+                self.link_settings(staged)
                 if isinstance(source_cache, dict) and isinstance(source_cache.get('quota'), dict) and source_cache['quota']:
                     atomic_json(staged / 'quota.json', source_cache)
                 staged.rename(home)
@@ -256,6 +266,8 @@ class Manager:
     def run(self, name, args):
         name = self.selected(name)
         with self.locked(self.home(name) / 'session.lock', blocking=False):
+            if self.cli == 'agy':
+                self.prepare(self.home(name))
             return subprocess.run([self.binary(), *args], env=self.environment(name)).returncode
 
     def refresh(self, name=None):
@@ -265,6 +277,7 @@ class Manager:
             home = self.home(account)
             try:
                 with self.locked(home / 'session.lock', blocking=False):
+                    self.prepare(home)
                     result = subprocess.run([self.binary(), '-p', '/usage'], env=self.environment(account),
                                             cwd=home, capture_output=True, text=True, timeout=30)
                     if result.returncode:

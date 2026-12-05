@@ -42,8 +42,8 @@ as `imported` (or `imported-2`, etc.) without signing in again. The manager read
 the existing desktop keyring credential first, then falls back to the token file
 if no keyring item exists. Keyring import requires `python3-gi` and
 `gir1.2-secret-1` on Debian/Ubuntu; your desktop may ask you to unlock the keyring.
-It copies the credential and CLI settings into a private managed profile and
-sets up its quota writer. Your current session and original settings stay intact.
+It copies the credential into a private managed profile, links the shared CLI
+settings and sets up its quota writer. Your current session and settings stay intact.
 Conversation history and MCP configuration files are not imported.
 
 Click an account name to make it the default for new managed launches. **Open**
@@ -67,9 +67,12 @@ The same manager is available from the repository (or installed extension):
 ```
 
 Profiles live under `$XDG_DATA_HOME/yotsuburn/agy` (normally
-`~/.local/share/yotsuburn/agy`). Each has an isolated home, settings, history,
-credential and quota report. Settings and MCP configuration from your existing
-`~/.gemini` are not copied; configure them inside each managed profile.
+`~/.local/share/yotsuburn/agy`). Each has an isolated home, history, credential
+and quota report. New and imported profiles share your normal
+`~/.gemini/antigravity-cli/settings.json` through symlinks. Edit that file once
+for all AGY accounts. On launch or quota refresh, the manager repairs missing
+or replaced links, saving private files as `settings.json.backup-<timestamp>`
+without merging them automatically. MCP configuration is still per profile.
 The manager disables the shared Linux Secret Service connection for its `agy`
 children so the desktop account does not override the selected profile. These
 isolated profiles apply to managed launches; invoking `agy` directly continues

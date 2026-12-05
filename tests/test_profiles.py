@@ -19,6 +19,11 @@ class ProfilesTest(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
+        self.default_home = Path(self.temp.name) / 'default-home'
+        self.default_home.mkdir()
+        home_patch = patch.object(yotsu.Path, 'home', return_value=self.default_home)
+        home_patch.start()
+        self.addCleanup(home_patch.stop)
         self.manager = yotsu.Manager(Path(self.temp.name) / 'profiles')
         for name in ('personal', 'work'):
             home = self.manager.home(name)
@@ -28,6 +33,32 @@ class ProfilesTest(unittest.TestCase):
             token.write_text('test credential')
         yotsu.atomic_json(self.manager.state_path, {
             'active': 'personal', 'accounts': {'personal': {}, 'work': {}}})
+
+    def test_new_profiles_share_settings_and_edits(self):
+        shared = self.default_home / '.gemini/antigravity-cli/settings.json'
+        yotsu.atomic_json(shared, {'model': 'chosen', 'permissions': {'allow': ['command(ls)']}})
+        for name in ('personal', 'work'):
+            self.manager.prepare(self.manager.home(name))
+            settings = self.manager.home(name) / '.gemini/antigravity-cli/settings.json'
+            self.assertTrue(settings.is_symlink())
+            self.assertTrue(settings.samefile(shared))
+        settings.write_text(json.dumps({'model': 'updated'}))
+        self.assertEqual(json.loads(shared.read_text()), {'model': 'updated'})
+
+    def test_prepare_preserves_private_settings_and_repairs_replaced_link(self):
+        home = self.manager.home('personal')
+        settings = home / '.gemini/antigravity-cli/settings.json'
+        yotsu.atomic_json(settings, {'model': 'private'})
+        self.manager.prepare(home)
+        backups = list(settings.parent.glob('settings.json.backup-*'))
+        self.assertEqual(len(backups), 1)
+        self.assertEqual(json.loads(backups[0].read_text()), {'model': 'private'})
+        self.manager.prepare(home)
+        self.assertEqual(len(list(settings.parent.glob('settings.json.backup-*'))), 1)
+        yotsu.atomic_json(settings, {'model': 'replaced-link'})
+        self.manager.prepare(home)
+        self.assertTrue(settings.is_symlink())
+        self.assertEqual(len(list(settings.parent.glob('settings.json.backup-*'))), 2)
 
     def test_switch_only_changes_default(self):
         self.manager.use('work')
@@ -55,7 +86,10 @@ class ProfilesTest(unittest.TestCase):
              patch.object(yotsu.subprocess, 'run', side_effect=login), patch('builtins.print'):
             self.manager.add('new')
         self.assertIn('new', self.manager.state()['accounts'])
-        self.assertTrue(json.loads(settings.read_text())['custom'])
+        self.assertTrue(settings.is_symlink())
+        backups = list(settings.parent.glob('settings.json.backup-*'))
+        self.assertEqual(len(backups), 1)
+        self.assertTrue(json.loads(backups[0].read_text())['custom'])
 
     def test_invalid_names_cannot_escape_root(self):
         for name in ('../work', '/tmp/work', '.', 'work/name', 'work\n'):
@@ -73,6 +107,8 @@ class ProfilesTest(unittest.TestCase):
                                      'JETSKI_OAUTH_TOKEN': 'wrong-account'}):
             code = self.manager.run('work', ['--model', 'example', '-p', 'literal $(text)'])
         self.assertEqual(code, 0)
+        settings = self.manager.home('work') / '.gemini/antigravity-cli/settings.json'
+        self.assertTrue(settings.is_symlink())
         report = json.loads((self.manager.home('work') / 'quota.json').read_text())
         self.assertEqual(report['cwd'], os.getcwd())
         self.assertEqual(report['argv'], ['--model', 'example', '-p', 'literal $(text)'])
@@ -171,7 +207,9 @@ class ProfilesTest(unittest.TestCase):
         self.assertEqual((home / yotsu.TOKEN).stat().st_mode & 0o777, 0o600)
         copied_settings = json.loads((home / '.gemini/antigravity-cli/settings.json').read_text())
         self.assertEqual(copied_settings['model'], 'example')
-        self.assertNotEqual(copied_settings['statusLine']['command'], 'original')
+        self.assertEqual(copied_settings['statusLine']['command'], 'original')
+        self.assertTrue((home / '.gemini/antigravity-cli/settings.json').is_symlink())
+        self.assertTrue((home / '.gemini/antigravity-cli/settings.json').samefile(settings))
         self.assertEqual(((source / yotsu.TOKEN).read_bytes(), settings.read_bytes()), before)
         self.assertEqual(self.manager.state()['accounts']['existing']['imported_from'], 'file')
         self.assertEqual(self.manager.selected(), 'personal')
