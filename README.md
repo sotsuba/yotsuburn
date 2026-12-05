@@ -47,7 +47,8 @@ sets up its quota writer. Your current session and original settings stay intact
 Conversation history and MCP configuration files are not imported.
 
 Click an account name to make it the default for new managed launches. **Open**
-launches that account in a terminal. Running sessions keep their original
+asks for a folder (starting at that account's last choice) and launches the
+account in a terminal there. Running sessions keep their original
 account; selecting a different default does not interrupt them. **Remove…**
 opens a terminal and requires typing the profile name to confirm.
 

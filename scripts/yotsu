@@ -382,7 +382,33 @@ class CodexManager(Manager):
 MANAGERS = {'agy': Manager, 'claude': ClaudeManager, 'codex': CodexManager}
 
 
-def ddterm_command(command, title=None):
+def choose_directory(manager, name):
+    """Ask where to open a profile, starting at its last choice. None means cancelled."""
+    # Stored in the profile home so it follows renames and removal.
+    memory = manager.home(name) / 'terminal-dir'
+    try:
+        last = Path(memory.read_text().rstrip('\n'))
+    except OSError:
+        last = Path.home()
+    if not last.is_dir():
+        last = Path.home()
+    zenity = shutil.which('zenity')
+    if not zenity:
+        return last
+    result = subprocess.run(
+        [zenity, '--file-selection', '--directory', f'--title=Open {manager.cli}: {name} in…',
+         f'--filename={last}/'],
+        capture_output=True, text=True, stdin=subprocess.DEVNULL)
+    if result.returncode == 1:
+        return None
+    if result.returncode:
+        raise ValueError('The folder chooser failed.')
+    chosen = Path(result.stdout.rstrip('\n'))
+    memory.write_text(f'{chosen}\n')
+    return chosen
+
+
+def ddterm_command(command, title=None, cwd=None):
     binary = shutil.which('com.github.amezin.ddterm')
     if not binary:
         candidate = Path.home() / '.local/share/gnome-shell/extensions/ddterm@amezin.github.com/bin/com.github.amezin.ddterm'
@@ -400,6 +426,8 @@ def ddterm_command(command, title=None):
             args = [binary, '--tab']
             if title:
                 args.extend(['--title', title])
+            if cwd:
+                args.extend(['--working-directory', str(cwd)])
             return [*args, '--', *command]
     except (OSError, subprocess.SubprocessError):
         pass
@@ -415,9 +443,9 @@ def terminal_title(action, rest, manager):
     return f'{cli}: {action} {target}' if target else f'{cli}: {action}'
 
 
-def terminal_command(arguments, title=None):
+def terminal_command(arguments, title=None, cwd=None):
     command = [sys.executable, str(SCRIPT), *arguments]
-    ddterm = ddterm_command(command, title=title)
+    ddterm = ddterm_command(command, title=title, cwd=cwd)
     if ddterm:
         return ddterm
     for terminal, prefix in [('xdg-terminal-exec', []), ('gnome-terminal', ['--']),
@@ -443,8 +471,14 @@ def main():
         if action not in ('add', 'run', 'remove'):
             raise ValueError('Unsupported terminal action.')
         title = terminal_title(action, rest[1:], manager)
-        subprocess.Popen(terminal_command(['--root', str(manager.root), args.provider, action, *rest[1:]], title=title),
-                         cwd=Path.home(), start_new_session=True, stdin=subprocess.DEVNULL,
+        cwd = Path.home()
+        if action == 'run':
+            target = rest[1] if len(rest) > 1 and not rest[1].startswith('-') else None
+            cwd = choose_directory(manager, manager.selected(target))
+            if cwd is None:
+                return 0
+        subprocess.Popen(terminal_command(['--root', str(manager.root), args.provider, action, *rest[1:]], title=title, cwd=cwd),
+                         cwd=cwd, start_new_session=True, stdin=subprocess.DEVNULL,
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     elif args.action == 'add':
         name = rest[0] if rest else input('Account name: ').strip()

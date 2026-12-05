@@ -126,10 +126,30 @@ class ProfilesTest(unittest.TestCase):
         argv = ['yotsu', '--root', str(self.manager.root), 'agy', 'terminal', 'run', 'work']
         with patch.object(yotsu.sys, 'argv', argv), \
              patch.object(yotsu, 'terminal_command', return_value=['/fake/terminal']), \
+             patch.object(yotsu, 'choose_directory', return_value=Path(self.temp.name)), \
              patch.object(yotsu.subprocess, 'Popen') as launch:
             self.assertEqual(yotsu.main(), 0)
         for stream in ('stdin', 'stdout', 'stderr'):
             self.assertEqual(launch.call_args.kwargs[stream], subprocess.DEVNULL)
+
+    def test_folder_choice_is_remembered_and_cancel_keeps_it(self):
+        chosen = Path(self.temp.name) / 'project'
+        chosen.mkdir()
+        picked = subprocess.CompletedProcess([], 0, f'{chosen}\n', '')
+        cancelled = subprocess.CompletedProcess([], 1, '', '')
+        with patch.object(yotsu.shutil, 'which', return_value='/usr/bin/zenity'), \
+             patch.object(yotsu.subprocess, 'run', side_effect=[picked, cancelled]) as dialog:
+            self.assertEqual(yotsu.choose_directory(self.manager, 'work'), chosen)
+            self.assertIsNone(yotsu.choose_directory(self.manager, 'work'))
+        self.assertIn(f'--filename={chosen}/', dialog.call_args.args[0])
+
+    def test_cancelled_folder_choice_opens_no_terminal(self):
+        argv = ['yotsu', '--root', str(self.manager.root), 'agy', 'terminal', 'run', 'work']
+        with patch.object(yotsu.sys, 'argv', argv), \
+             patch.object(yotsu, 'choose_directory', return_value=None), \
+             patch.object(yotsu.subprocess, 'Popen') as launch:
+            self.assertEqual(yotsu.main(), 0)
+        launch.assert_not_called()
 
     def source_home(self):
         home = Path(self.temp.name) / 'source'
