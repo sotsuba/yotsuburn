@@ -125,6 +125,19 @@ class ProfilesTest(unittest.TestCase):
                 self.manager.remove('work')
         self.assertIn('work', self.manager.state()['accounts'])
 
+    def test_multiple_sessions_can_run_same_profile_while_blocking_remove_and_rename(self):
+        fake = Path(self.temp.name) / 'fake-agy'
+        fake.write_text('#!/usr/bin/env python3\nimport sys\nsys.exit(0)\n')
+        fake.chmod(0o700)
+        with self.manager.locked(self.manager.home('work') / 'session.lock', blocking=False, shared=True):
+            with patch.dict(os.environ, {'YOTSUBURN_AGY_BINARY': str(fake)}):
+                self.assertEqual(self.manager.run('work', []), 0)
+            with self.assertRaisesRegex(ValueError, 'busy'):
+                self.manager.remove('work')
+            with self.assertRaisesRegex(ValueError, 'busy'):
+                self.manager.rename('work', 'work2')
+        self.assertIn('work', self.manager.state()['accounts'])
+
     def test_refresh_failure_preserves_cache(self):
         cache = self.manager.home('personal') / 'quota.json'
         yotsu.atomic_json(cache, {'quota': {'old': {}}, 'updated_at': 123})

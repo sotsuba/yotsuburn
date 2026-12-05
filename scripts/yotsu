@@ -105,10 +105,11 @@ class Manager:
         self.state_path = self.root / 'state.json'
 
     @contextlib.contextmanager
-    def locked(self, path=None, blocking=True):
+    def locked(self, path=None, blocking=True, shared=False):
         with (path or self.root / 'manager.lock').open('a') as stream:
+            mode = fcntl.LOCK_SH if shared else fcntl.LOCK_EX
             try:
-                fcntl.flock(stream, fcntl.LOCK_EX | (0 if blocking else fcntl.LOCK_NB))
+                fcntl.flock(stream, mode | (0 if blocking else fcntl.LOCK_NB))
             except BlockingIOError:
                 raise ValueError('This profile is busy; close its running session and retry.') from None
             try:
@@ -284,7 +285,7 @@ class Manager:
 
     def run(self, name, args):
         name = self.selected(name)
-        with self.locked(self.home(name) / 'session.lock', blocking=False):
+        with self.locked(self.home(name) / 'session.lock', blocking=False, shared=True):
             if self.cli == 'agy':
                 self.prepare(self.home(name))
             return subprocess.run([self.binary(), *args], env=self.environment(name)).returncode
