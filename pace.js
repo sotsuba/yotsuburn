@@ -132,7 +132,8 @@ function paceText(w, now) {
 
     const elapsed = Math.round(w.timeFrac * 100);
     if (w.tone === 'warning')
-        return `Burning +${Math.round(w.ahead)}% faster than elapsed time (${used}% / ${elapsed}%)`;
+        return `Burning +${Math.round(w.ahead)}% faster than elapsed time (${used}% / ${elapsed}%)` +
+            (w.capAt ? ' · empty in ~' + duration(w.capAt - now) : '');
 
     const buffer = elapsed - used;
     if (buffer >= 25) return `Well under pace · ${used}% used / ${elapsed}% elapsed`;
