@@ -602,7 +602,7 @@ function pillSwitch(getActive) {
             cr.arc(w - r, r, r, -Math.PI / 2, Math.PI / 2);
             cr.closePath();
             if (active)
-                cr.setSourceRGBA(0x34 / 255, 0xd3 / 255, 0x99 / 255, 1);
+                cr.setSourceRGBA(0xc9 / 255, 0xcd / 255, 0xd4 / 255, 1);
             else
                 cr.setSourceRGBA(0x4b / 255, 0x55 / 255, 0x63 / 255, 1);
             cr.fill();
@@ -610,7 +610,8 @@ function pillSwitch(getActive) {
             const kr = r - 2;
             const kx = active ? w - r : r;
             cr.arc(kx, r, kr, 0, 2 * Math.PI);
-            cr.setSourceRGBA(1, 1, 1, 0.98);
+            if (active) cr.setSourceRGBA(0x1f / 255, 0x20 / 255, 0x24 / 255, 1);
+            else cr.setSourceRGBA(1, 1, 1, 0.9);
             cr.fill();
         }
         cr.$dispose();
@@ -696,8 +697,11 @@ class Indicator extends PanelMenu.Button {
             can_focus: false,
             style_class: 'yb-menu-item',
         });
+        // Main column, with settings opening as a second column beside it.
+        const outer = new St.BoxLayout({style_class: 'yb-menu-outer'});
         const root = vbox('yb-menu-root');
-        rootItem.add_child(root);
+        outer.add_child(root);
+        rootItem.add_child(outer);
         this.menu.addMenuItem(rootItem);
 
         // Header: yotsuburn | refresh, help, settings
@@ -782,6 +786,7 @@ class Indicator extends PanelMenu.Button {
         // mirroring the provider cards, and the prefs file path as a dim footer.
         this._prefsBox = vbox('yb-prefs-box');
         this._prefsBox.visible = false;
+        this._prefsBox.add_child(new St.Label({text: 'Settings', style_class: 'yb-header-title yb-prefs-heading'}));
         this._prefState = {claude: true, codex: true, antigravity: true};
         this._prefSwitches = {};
         this._profileBoxes = {};
@@ -828,7 +833,7 @@ class Indicator extends PanelMenu.Button {
             ? '~' + PREFS_PATH.slice(HOME.length) : PREFS_PATH;
         this._prefsBox.add_child(new St.Label({text: displayPrefsPath, style_class: 'yb-prefs-path',
             x_align: Clutter.ActorAlign.CENTER}));
-        root.add_child(this._prefsBox);
+        outer.add_child(this._prefsBox);
         this._profileBusy = false;
         this._profileCancellable = new Gio.Cancellable();
 
@@ -883,11 +888,11 @@ class Indicator extends PanelMenu.Button {
     _group(id) {
         this._groups ??= {};
         if (!this._groups[id]) {
-            const box = vbox('yb-card yb-group');
+            const box = vbox('yb-group');
             const head = new St.BoxLayout({style_class: 'yb-group-head', x_expand: true});
             head.add_child(new St.Icon({gicon: Gio.icon_new_for_string(this._logo(id)),
-                style_class: 'yb-card-icon yb-icon-' + id, y_align: Clutter.ActorAlign.CENTER}));
-            const label = new St.Label({style_class: 'yb-card-title', x_expand: true,
+                style_class: 'yb-card-icon yb-group-icon yb-icon-' + id, y_align: Clutter.ActorAlign.CENTER}));
+            const label = new St.Label({style_class: 'yb-card-title yb-group-title', x_expand: true,
                 y_align: Clutter.ActorAlign.CENTER});
             const hint = new St.Label({style_class: 'yb-switch-hint', y_align: Clutter.ActorAlign.CENTER,
                 visible: false});
@@ -1218,6 +1223,7 @@ class Indicator extends PanelMenu.Button {
             order(a.id) - order(b.id) || pos(a) - pos(b));
         // Providers in order of urgency; inside each provider card, accounts likewise.
         let gi = 0;
+        let firstShown = false;
         const rowIndex = {};
         for (const {id, card} of sorted) {
             const g = this._group(id);
@@ -1235,6 +1241,13 @@ class Indicator extends PanelMenu.Button {
                     g.hint.visible = Boolean(alt);
                 }
                 this._cardsWrap.set_child_at_index(g.box, gi++);
+                // The first visible provider has no separator line above it.
+                if (g.box.visible && !firstShown) {
+                    firstShown = true;
+                    g.box.add_style_class_name('yb-group-first');
+                } else {
+                    g.box.remove_style_class_name('yb-group-first');
+                }
             }
             g.rows.set_child_at_index(card.box, rowIndex[id]++);
         }

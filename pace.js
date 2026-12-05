@@ -7,7 +7,7 @@ export const OVER_PACE = 10;    // percentage points ahead of time elapsed befor
 export const MIN_ELAPSED = 0.1; // ignore pace in the first 10% of a window
 
 export const TONE_RGB = {
-    normal: [0x34, 0xd3, 0x99],  // #34d399 emerald
+    normal: [0xc9, 0xcd, 0xd4],  // #c9cdd4 neutral: colour is for status only
     warning: [0xf5, 0x9e, 0x0b], // #f59e0b amber
     blocked: [0xe8, 0x6b, 0x55], // #e86b55 coral
 };
