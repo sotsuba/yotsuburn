@@ -494,12 +494,13 @@ class ProviderCard {
         this._useBtn.visible = managed && !this._active;
     }
 
-    // active: the account the next session uses; onUse/onOpen: null for unmanaged accounts.
-    setProfile({active = false, onUse = null, onOpen = null} = {}) {
+    // active: the account the next session uses; markActive: show the dot when multiple accounts exist.
+    setProfile({active = false, markActive = active, onUse = null, onOpen = null} = {}) {
         this._active = active;
+        this._markActive = markActive;
         this._onUse = onUse;
         this._onOpen = onOpen;
-        this._subtitle.text = (active ? '● ' : '') + this._account;
+        this._subtitle.text = (markActive ? '● ' : '') + this._account;
         this._syncActions();
     }
 
@@ -519,7 +520,7 @@ class ProviderCard {
         if (!show) return;
 
         this._account = p.account || 'default';
-        this._subtitle.text = (this._active ? '● ' : '') + this._account;
+        this._subtitle.text = (this._markActive ? '● ' : '') + this._account;
         this._body.visible = !p.missing;
         if (p.missing) {
             this._age.text = p.error ?? 'no report yet';
@@ -847,7 +848,7 @@ class Indicator extends PanelMenu.Button {
                     prefs.providers[item.id] = next[item.id];
                     savePrefs(prefs);
                 } catch (e) {
-                    logError(e, 'yotsuburn: save prefs');
+                    console.error(e, 'yotsuburn: save prefs');
                 }
                 this._refresh();
             });
@@ -903,7 +904,7 @@ class Indicator extends PanelMenu.Button {
                 id: prefsMonitor.connect('changed', () => this._refresh()),
             });
         } catch (e) {
-            logError(e, 'yotsuburn: monitor prefs directory');
+            console.error(e, 'yotsuburn: monitor prefs directory');
         }
 
         this.menu.connect('open-state-changed', (_m, isOpen) => {
@@ -918,7 +919,7 @@ class Indicator extends PanelMenu.Button {
             }
         });
 
-        this._rotation = 0;
+        this._rotation = {};
         this._chipHovered = false;
         this._timer = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 20, () => {
             this._refresh();
@@ -1146,7 +1147,7 @@ class Indicator extends PanelMenu.Button {
                         this._chipHovered = hovered;
                     },
                     step => {
-                        this._rotation += step;
+                        this._rotation[id] = (this._rotation[id] ?? 0) + step;
                         this._refresh();
                     });
                 this._accounts.push({id, name, path, file, codex, monitor, card, chip});
@@ -1238,7 +1239,7 @@ class Indicator extends PanelMenu.Button {
             const alt = best.get(id);
             const base = act && rank(act) === 2 && alt ? alt : act ?? list[0];
             const n = list.length;
-            const i = list.indexOf(base) + this._rotation;
+            const i = list.indexOf(base) + (this._rotation[id] ?? 0);
             chipOwner.set(id, list[((i % n) + n) % n]);
         }
 
@@ -1254,8 +1255,10 @@ class Indicator extends PanelMenu.Button {
             const kind = PROFILE_KINDS.find(k => k.id === acc.id);
             const managed = this._isManaged(acc);
             acc.card.update(p, true, now, clock, managed);
+            const act = isActive.get(item) === true;
             acc.card.setProfile({
-                active: isActive.get(item) === true && group.length > 1,
+                active: act,
+                markActive: act && group.length > 1,
                 onUse: managed ? () => this._profileCommand(kind, ['use', acc.name]) : null,
                 onOpen: managed ? () => this._profileCommand(kind, ['terminal', 'run', acc.name]) : null,
             });
@@ -1313,8 +1316,12 @@ class Indicator extends PanelMenu.Button {
         this._empty.visible = !anyVisible;
         this._empty.text = active.length === 0 ? 'yotsuburn' : 'yotsuburn —';
 
-        if (active.length === 0) {
+        const anyEnabled = PREF_ITEMS.some(({id}) => Boolean(en[id]));
+        if (!anyEnabled) {
             this._idleLabel.text = 'No coding agents enabled · click ⚙ to select providers.';
+            this._idleLabel.visible = true;
+        } else if (active.length === 0) {
+            this._idleLabel.text = 'No accounts configured · click ⚙ to add or import an account.';
             this._idleLabel.visible = true;
         } else {
             // Managed profiles without a report already have their own card.

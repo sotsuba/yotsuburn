@@ -5,7 +5,6 @@ import contextlib
 import fcntl
 import json
 import os
-from pathlib import Path
 import re
 import shlex
 import shutil
@@ -14,6 +13,7 @@ import sys
 import tempfile
 import time
 from datetime import datetime
+from pathlib import Path
 
 SCRIPT = Path(__file__).resolve()
 TOKEN = Path('.gemini/antigravity-cli/antigravity-oauth-token')
@@ -61,7 +61,7 @@ def current_credential(source_home):
     if os.environ.get('DBUS_SESSION_BUS_ADDRESS'):
         try:
             result = subprocess.run(['/usr/bin/python3', str(SCRIPT.parent / 'agy-keyring.py')],
-                                    capture_output=True, timeout=30, stdin=subprocess.DEVNULL)
+                                    check=False, capture_output=True, timeout=30, stdin=subprocess.DEVNULL)
         except subprocess.TimeoutExpired:
             raise ValueError('Keyring lookup timed out. Unlock your login keyring and retry.') from None
         if result.returncode == 0:
@@ -89,8 +89,8 @@ def quota_report(output):
         if not 0 <= fraction <= 1:
             continue
         datetime.fromisoformat(reset.replace('Z', '+00:00'))
-        suffix = '5h' if re.search(r'5|five', window, re.I) else (
-            'weekly' if re.search(r'week|7', window, re.I) else window)
+        suffix = '5h' if re.search(r'5|five', window, re.IGNORECASE) else (
+            'weekly' if re.search(r'week|7', window, re.IGNORECASE) else window)
         quota[f'{pool} {suffix}'] = {'remaining_fraction': fraction, 'reset_time': reset}
     if not quota:
         raise ValueError('agy returned no recognized quota rows; previous report was kept.')
@@ -208,7 +208,7 @@ class Manager:
         with self.locked(home / 'session.lock', blocking=False):
             self.prepare(home)
             print(self.login_hint, flush=True)
-            result = subprocess.run(self.login_command(), env=self.environment(name), cwd=home)
+            result = subprocess.run(self.login_command(), check=False, env=self.environment(name), cwd=home)
             if result.returncode or not (home / self.credential).is_file():
                 raise ValueError('Login did not finish with a saved credential. Retry add with the same name.')
             with self.locked():
@@ -288,7 +288,7 @@ class Manager:
         with self.locked(self.home(name) / 'session.lock', blocking=False, shared=True):
             if self.cli == 'agy':
                 self.prepare(self.home(name))
-            return subprocess.run([self.binary(), *args], env=self.environment(name)).returncode
+            return subprocess.run([self.binary(), *args], check=False, env=self.environment(name)).returncode
 
     def refresh(self, name=None):
         names = [self.selected(name)] if name else list(self.state()['accounts'])
@@ -298,7 +298,8 @@ class Manager:
             try:
                 with self.locked(home / 'session.lock', blocking=False):
                     self.prepare(home)
-                    result = subprocess.run([self.binary(), '-p', '/usage'], env=self.environment(account),
+                    result = subprocess.run([self.binary(), '-p', '/usage'], check=False,
+                                            env=self.environment(account),
                                             cwd=home, capture_output=True, text=True, timeout=30)
                     if result.returncode:
                         raise ValueError('Quota refresh failed; open this profile to check its login.')
@@ -431,7 +432,7 @@ def choose_directory(manager, name):
     result = subprocess.run(
         [zenity, '--file-selection', '--directory', f'--title=Open {manager.cli}: {name} in…',
          f'--filename={last}/'],
-        capture_output=True, text=True, stdin=subprocess.DEVNULL)
+        check=False, capture_output=True, text=True, stdin=subprocess.DEVNULL)
     if result.returncode == 1:
         return None
     if result.returncode:
@@ -454,7 +455,7 @@ def ddterm_command(command, title=None, cwd=None):
             ['gdbus', 'call', '--session', '--dest', 'org.freedesktop.DBus',
              '--object-path', '/org/freedesktop/DBus', '--method', 'org.freedesktop.DBus.NameHasOwner',
              'com.github.amezin.ddterm'],
-            capture_output=True, text=True, timeout=1, stdin=subprocess.DEVNULL)
+            check=False, capture_output=True, text=True, timeout=1, stdin=subprocess.DEVNULL)
         if probe.returncode == 0 and '(true,)' in probe.stdout:
             args = [binary, '--tab']
             if title:

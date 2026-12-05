@@ -13,7 +13,11 @@ if [ -n "$rl" ]; then
   mkdir -p "$cache_dir"
   tmp=$(mktemp "$cache_dir/claude-quota.XXXXXX" 2>/dev/null || true)
   if [ -n "$tmp" ]; then
-    printf '%s\n' "$rl" >"$tmp" && mv -f "$tmp" "$cache_file" || rm -f "$tmp"
+    if printf '%s\n' "$rl" >"$tmp" && mv -f "$tmp" "$cache_file"; then
+      :
+    else
+      rm -f "$tmp"
+    fi
   fi
 fi
 

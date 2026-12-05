@@ -58,7 +58,7 @@ function notificationGroup(window) {
                     file.copy(target, Gio.FileCopyFlags.OVERWRITE, null, null);
                     sync();
                 } catch (e) {
-                    logError(e, 'yotsuburn: save notification picture');
+                    console.error(e, 'yotsuburn: save notification picture');
                 }
             });
     });
@@ -66,7 +66,7 @@ function notificationGroup(window) {
         try {
             target.delete(null);
         } catch (e) {
-            logError(e, 'yotsuburn: reset notification picture');
+            console.error(e, 'yotsuburn: reset notification picture');
         }
         sync();
     });
@@ -104,7 +104,7 @@ export default class YotsuburnPreferences extends ExtensionPreferences {
                     latest.providers[p.id] = row.active;
                     savePrefs(latest);
                 } catch (e) {
-                    logError(e, 'yotsuburn: save prefs');
+                    console.error(e, 'yotsuburn: save prefs');
                 }
             });
             group.add(row);

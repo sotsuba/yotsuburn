@@ -2,12 +2,11 @@ import importlib.machinery
 import importlib.util
 import json
 import os
-from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
-
 
 loader = importlib.machinery.SourceFileLoader('yotsu', str(Path(__file__).resolve().parents[1] / 'scripts/yotsu'))
 spec = importlib.util.spec_from_loader(loader.name, loader)
@@ -70,9 +69,9 @@ class ProfilesTest(unittest.TestCase):
         with patch.object(yotsu.sys.stdin, 'isatty', return_value=True), \
              patch.object(self.manager, 'binary', return_value='/fake/agy'), \
              patch.object(yotsu.subprocess, 'run', return_value=subprocess.CompletedProcess([], 1)), \
-             patch('builtins.print'):
-            with self.assertRaisesRegex(ValueError, 'Login did not finish'):
-                self.manager.add('new')
+             patch('builtins.print'), \
+             self.assertRaisesRegex(ValueError, 'Login did not finish'):
+            self.manager.add('new')
         self.assertNotIn('new', self.manager.state()['accounts'])
         settings = self.manager.home('new') / '.gemini/antigravity-cli/settings.json'
         yotsu.atomic_json(settings, {'custom': True})
@@ -142,9 +141,9 @@ class ProfilesTest(unittest.TestCase):
         cache = self.manager.home('personal') / 'quota.json'
         yotsu.atomic_json(cache, {'quota': {'old': {}}, 'updated_at': 123})
         with patch.object(self.manager, 'binary', return_value='/fake/agy'), \
-             patch.object(yotsu.subprocess, 'run', return_value=subprocess.CompletedProcess([], 0, 'invalid', '')):
-            with self.assertRaisesRegex(ValueError, 'previous report'):
-                self.manager.refresh('personal')
+             patch.object(yotsu.subprocess, 'run', return_value=subprocess.CompletedProcess([], 0, 'invalid', '')), \
+             self.assertRaisesRegex(ValueError, 'previous report'):
+            self.manager.refresh('personal')
         self.assertEqual(json.loads(cache.read_text())['updated_at'], 123)
         self.assertTrue(self.manager.state()['accounts']['personal']['error'])
 
@@ -165,9 +164,9 @@ class ProfilesTest(unittest.TestCase):
         self.assertTrue((recovered[0] / yotsu.TOKEN).is_file())
 
     def test_removal_restores_profile_if_state_write_fails(self):
-        with patch.object(yotsu, 'atomic_json', side_effect=OSError('disk full')):
-            with self.assertRaisesRegex(OSError, 'disk full'):
-                self.manager.remove('work')
+        with patch.object(yotsu, 'atomic_json', side_effect=OSError('disk full')), \
+             self.assertRaisesRegex(OSError, 'disk full'):
+            self.manager.remove('work')
         self.assertIn('work', self.manager.state()['accounts'])
         self.assertTrue((self.manager.home('work') / yotsu.TOKEN).is_file())
 
@@ -249,9 +248,9 @@ class ProfilesTest(unittest.TestCase):
         source = self.source_home()
         with patch.dict(os.environ, {'DBUS_SESSION_BUS_ADDRESS': 'test'}), \
              patch.object(yotsu.subprocess, 'run', return_value=subprocess.CompletedProcess(
-                 [], 1, b'', b'sensitive diagnostic')):
-            with self.assertRaisesRegex(ValueError, 'Cannot read the desktop keyring') as caught:
-                yotsu.current_credential(source)
+                 [], 1, b'', b'sensitive diagnostic')), \
+             self.assertRaisesRegex(ValueError, 'Cannot read the desktop keyring') as caught:
+            yotsu.current_credential(source)
         self.assertNotIn('sensitive', str(caught.exception))
 
     def test_invalid_credentials_do_not_leak_payload(self):
@@ -261,9 +260,9 @@ class ProfilesTest(unittest.TestCase):
             self.assertNotIn('private-secret', str(caught.exception))
 
     def test_import_never_overwrites_existing_profile(self):
-        with patch.object(yotsu, 'current_credential') as credential:
-            with self.assertRaisesRegex(ValueError, 'already exists'):
-                self.manager.import_current('personal')
+        with patch.object(yotsu, 'current_credential') as credential, \
+             self.assertRaisesRegex(ValueError, 'already exists'):
+            self.manager.import_current('personal')
         credential.assert_not_called()
 
     def test_first_import_becomes_default(self):
@@ -277,9 +276,9 @@ class ProfilesTest(unittest.TestCase):
     def test_missing_login_does_not_create_a_profile(self):
         source = Path(self.temp.name) / 'no-login'
         with patch.object(yotsu.Path, 'home', return_value=source), \
-             patch.dict(os.environ, {'DBUS_SESSION_BUS_ADDRESS': ''}):
-            with self.assertRaisesRegex(ValueError, 'No existing Antigravity login'):
-                self.manager.import_current('existing')
+             patch.dict(os.environ, {'DBUS_SESSION_BUS_ADDRESS': ''}), \
+             self.assertRaisesRegex(ValueError, 'No existing Antigravity login'):
+            self.manager.import_current('existing')
         self.assertFalse(self.manager.home('existing').exists())
         self.assertNotIn('existing', self.manager.state()['accounts'])
 
@@ -294,9 +293,9 @@ class ProfilesTest(unittest.TestCase):
 
         with patch.object(yotsu.Path, 'home', return_value=source), \
              patch.dict(os.environ, {'DBUS_SESSION_BUS_ADDRESS': ''}), \
-             patch.object(yotsu, 'atomic_json', side_effect=write):
-            with self.assertRaisesRegex(OSError, 'disk full'):
-                self.manager.import_current('existing')
+             patch.object(yotsu, 'atomic_json', side_effect=write), \
+             self.assertRaisesRegex(OSError, 'disk full'):
+            self.manager.import_current('existing')
         self.assertFalse(self.manager.home('existing').exists())
         self.assertNotIn('existing', self.manager.state()['accounts'])
         self.assertFalse(list((self.manager.root / 'profiles').glob('.import-*')))
@@ -365,15 +364,15 @@ class ProfilesTest(unittest.TestCase):
     def test_rename_rejects_existing_target_and_busy_profile(self):
         with self.assertRaisesRegex(ValueError, 'already exists'):
             self.manager.rename('personal', 'work')
-        with self.manager.locked(self.manager.home('personal') / 'session.lock'):
-            with self.assertRaisesRegex(ValueError, 'busy'):
-                self.manager.rename('personal', 'main')
+        with self.manager.locked(self.manager.home('personal') / 'session.lock'), \
+             self.assertRaisesRegex(ValueError, 'busy'):
+            self.manager.rename('personal', 'main')
         self.assertIn('personal', self.manager.state()['accounts'])
 
     def test_rename_restores_directory_if_state_write_fails(self):
-        with patch.object(yotsu, 'atomic_json', side_effect=OSError('disk full')):
-            with self.assertRaisesRegex(OSError, 'disk full'):
-                self.manager.rename('personal', 'main')
+        with patch.object(yotsu, 'atomic_json', side_effect=OSError('disk full')), \
+             self.assertRaisesRegex(OSError, 'disk full'):
+            self.manager.rename('personal', 'main')
         self.assertIn('personal', self.manager.state()['accounts'])
         self.assertTrue((self.manager.home('personal') / yotsu.TOKEN).is_file())
 
@@ -406,7 +405,7 @@ class OtherProviderTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
 
     def add(self, manager, name):
-        def login(command, env, cwd):
+        def login(command, env, cwd, **_kwargs):
             (Path(cwd) / manager.credential).write_text('{}')
             return subprocess.CompletedProcess(command, 0)
         with patch.object(yotsu.sys.stdin, 'isatty', return_value=True), \
