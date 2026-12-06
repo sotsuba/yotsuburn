@@ -17,7 +17,7 @@ import {
 } from './pace.js';
 import {ResetNotifier, testNotification} from './notify.js';
 import {UNKNOWN, backAt} from './resets.js';
-import {loadPrefsAsync, savePrefsAsync, PREFS_DIR, PREFS_PATH} from './prefs-store.js';
+import {loadPrefsAsync, savePrefsAsync, PANEL_BOXES, PREFS_DIR, PREFS_PATH} from './prefs-store.js';
 
 // All file reads run async so a slow disk never stalls the shell's main loop.
 Gio._promisify(Gio.File.prototype, 'load_contents_async');
@@ -846,6 +846,11 @@ class Indicator extends PanelMenu.Button {
         this._prefsBox.visible = false;
         this._prefsBox.add_child(new St.Label({text: 'Settings', style_class: 'yb-header-title yb-prefs-heading'}));
         this._prefState = {claude: true, codex: true, antigravity: true};
+        this._panelState = {box: 'right', index: 0};
+        this._effectivePanel = {box: 'right', index: 0, maxIndex: 0};
+        this._pendingSaves = 0;
+        this._prefsChain = Promise.resolve();
+        this._menuIdleId = 0;
         this._prefSwitches = {};
         this._profileBoxes = {};
         this._setRefresh = {};
@@ -871,13 +876,9 @@ class Indicator extends PanelMenu.Button {
             toggle.connect('clicked', () => {
                 const next = {...this._prefState, [item.id]: !this._prefState[item.id]};
                 this._prefState = next;
-                (async () => {
-                    const prefs = await loadPrefsAsync(this._extPath, PREFS_PATH, this._ioCancellable);
+                this._updatePrefs(prefs => {
                     prefs.providers[item.id] = next[item.id];
-                    await savePrefsAsync(prefs, PREFS_PATH, this._ioCancellable);
-                })().catch(e => {
-                    if (!isCancelled(e)) console.error(e, 'yotsuburn: save prefs');
-                }).finally(() => this._refresh());
+                });
             });
             head.add_child(toggle);
             this._prefSwitches[item.id] = sw;
@@ -886,6 +887,40 @@ class Indicator extends PanelMenu.Button {
             card.add_child(this._profileBoxes[item.id]);
             this._prefsBox.add_child(card);
         }
+        const posCard = vbox('yb-set-card');
+        const boxRow = new St.BoxLayout({style_class: 'yb-set-row', x_expand: true});
+        boxRow.add_child(new St.Label({text: 'Top bar', style_class: 'yb-card-title', x_expand: true,
+            y_align: Clutter.ActorAlign.CENTER}));
+        const boxGroup = new St.BoxLayout({style_class: 'yb-pos-group', y_align: Clutter.ActorAlign.CENTER});
+        this._posBoxBtns = {};
+        const boxLabels = {left: 'Left', center: 'Center', right: 'Right'};
+        for (const box of PANEL_BOXES) {
+            const btn = new St.Button({label: boxLabels[box], style_class: 'yb-pos-btn', can_focus: true,
+                accessible_name: 'Top bar ' + box});
+            btn.connect('clicked', () => this._setPanelPosition(box, this._effectivePanel.index));
+            boxGroup.add_child(btn);
+            this._posBoxBtns[box] = btn;
+        }
+        boxRow.add_child(boxGroup);
+        posCard.add_child(boxRow);
+
+        const orderRow = new St.BoxLayout({style_class: 'yb-set-row', x_expand: true});
+        orderRow.add_child(new St.Label({text: 'Position', style_class: 'yb-set-name', x_expand: true,
+            y_align: Clutter.ActorAlign.CENTER}));
+        const stepper = new St.BoxLayout({style_class: 'yb-pos-stepper', y_align: Clutter.ActorAlign.CENTER});
+        this._posPrev = new St.Button({label: '←', style_class: 'yb-icon-btn yb-pos-step', can_focus: true,
+            accessible_name: 'Move pill left'});
+        this._posPrev.connect('clicked', () =>
+            this._setPanelPosition(this._effectivePanel.box, Math.max(0, this._effectivePanel.index - 1)));
+        this._posVal = new St.Label({text: '0', style_class: 'yb-pos-val', y_align: Clutter.ActorAlign.CENTER});
+        this._posNext = new St.Button({label: '→', style_class: 'yb-icon-btn yb-pos-step', can_focus: true,
+            accessible_name: 'Move pill right'});
+        this._posNext.connect('clicked', () =>
+            this._setPanelPosition(this._effectivePanel.box, this._effectivePanel.index + 1));
+        for (const w of [this._posPrev, this._posVal, this._posNext]) stepper.add_child(w);
+        orderRow.add_child(stepper);
+        posCard.add_child(orderRow);
+        this._prefsBox.add_child(posCard);
         const picture = new St.Button({label: 'Notification picture…', style_class: 'yb-set-link',
             can_focus: true, x_align: Clutter.ActorAlign.START});
         picture.connect('clicked', () => {
@@ -1182,6 +1217,103 @@ class Indicator extends PanelMenu.Button {
         this._accountSignature = signature;
     }
 
+    _updatePrefs(mutator) {
+        this._pendingSaves++;
+        this._prefsChain = this._prefsChain.then(async () => {
+            const prefs = await loadPrefsAsync(this._extPath, PREFS_PATH, this._ioCancellable);
+            mutator(prefs);
+            await savePrefsAsync(prefs, PREFS_PATH, this._ioCancellable);
+        }).catch(e => {
+            if (!isCancelled(e)) console.error(e, 'yotsuburn: save prefs');
+        }).finally(() => {
+            this._pendingSaves = Math.max(0, this._pendingSaves - 1);
+            if (!this._destroyed) this._refresh();
+        });
+    }
+
+    _scheduleMenuSync(reopen, wasPrefs, wasHelp) {
+        if (this._menuIdleId) GLib.source_remove(this._menuIdleId);
+        this._menuIdleId = GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
+            this._menuIdleId = 0;
+            if (this._destroyed || !this.mapped) return GLib.SOURCE_REMOVE;
+            if (reopen && !this.menu.isOpen) {
+                this.menu.open(false);
+                if (wasPrefs) this._prefsBtn.checked = true;
+                if (wasHelp) this._helpBtn.checked = true;
+            } else if (this.menu?.isOpen) {
+                this.menu.actor?.queue_relayout();
+            }
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    _applyPanelPosition({box, index}) {
+        const targetBox = {
+            left: Main.panel._leftBox,
+            center: Main.panel._centerBox,
+            right: Main.panel._rightBox,
+        }[box];
+        const container = this.container;
+        const parent = container?.get_parent?.();
+        if (!targetBox || !container || !parent)
+            return {box: 'right', index: 0, maxIndex: 0};
+
+        if (parent === targetBox) {
+            const maxIndex = Math.max(0, targetBox.get_n_children() - 1);
+            const targetIndex = Math.max(0, Math.min(index, maxIndex));
+            const currentIndex = targetBox.get_children().indexOf(container);
+            if (currentIndex !== targetIndex) {
+                targetBox.set_child_at_index(container, targetIndex);
+                if (this.menu?.isOpen)
+                    this._scheduleMenuSync(false, false, false);
+            }
+            return {box, index: targetIndex, maxIndex};
+        }
+
+        const wasOpen = this.menu?.isOpen ?? false;
+        const wasPrefs = this._prefsBtn?.checked ?? false;
+        const wasHelp = this._helpBtn?.checked ?? false;
+
+        parent.remove_child(container);
+        const maxIndex = targetBox.get_n_children();
+        const targetIndex = Math.max(0, Math.min(index, maxIndex));
+        targetBox.insert_child_at_index(container, targetIndex);
+
+        if (wasOpen)
+            this._scheduleMenuSync(true, wasPrefs, wasHelp);
+        return {box, index: targetIndex, maxIndex};
+    }
+
+    _syncPanelPosition(panel) {
+        const effective = this._applyPanelPosition(panel);
+        this._effectivePanel = effective;
+        for (const box of PANEL_BOXES) {
+            const btn = this._posBoxBtns?.[box];
+            if (!btn) continue;
+            if (box === effective.box) btn.add_style_class_name('yb-pos-btn-active');
+            else btn.remove_style_class_name('yb-pos-btn-active');
+        }
+        if (this._posVal)
+            this._posVal.text = String(effective.index);
+        const setStepEnabled = (btn, enabled) => {
+            if (!btn) return;
+            btn.reactive = enabled;
+            btn.can_focus = enabled;
+            btn.opacity = enabled ? 255 : 90;
+        };
+        setStepEnabled(this._posPrev, effective.index > 0);
+        setStepEnabled(this._posNext, effective.index < effective.maxIndex);
+        return effective;
+    }
+
+    _setPanelPosition(box, index) {
+        const effective = this._syncPanelPosition({box, index});
+        this._panelState = {box: effective.box, index: effective.index};
+        this._updatePrefs(prefs => {
+            prefs.panel = {...this._panelState};
+        });
+    }
+
     // Refreshes never overlap: a request while one runs is coalesced into one more pass after it.
     _refresh(force = false) {
         if (this._destroyed) return;
@@ -1214,10 +1346,14 @@ class Indicator extends PanelMenu.Button {
                 Gio.File.new_for_path(GLib.build_filenamev([kind.root, 'state.json'])), now, io)),
         ]);
         if (this._destroyed) return;
-        const en = prefs.providers;
-        this._prefState = {...en};
+        if (this._pendingSaves === 0) {
+            this._prefState = {...prefs.providers};
+            this._panelState = {...prefs.panel};
+        }
+        const en = this._prefState;
         for (const id of ['claude', 'codex', 'antigravity'])
             this._prefSwitches[id]?.queue_repaint();
+        this._syncPanelPosition(this._panelState);
 
         // Cards come from added profiles (or prefs.json). Claude and Codex fall back to
         // their default ~/.claude / ~/.codex account while no profile is added.
@@ -1401,6 +1537,8 @@ class Indicator extends PanelMenu.Button {
         this._ioCancellable?.cancel();
         if (this._timer) GLib.source_remove(this._timer);
         this._timer = 0;
+        if (this._menuIdleId) GLib.source_remove(this._menuIdleId);
+        this._menuIdleId = 0;
         for (const {monitor, id} of this._monitors ?? []) {
             monitor.disconnect(id);
             monitor.cancel();

@@ -142,14 +142,29 @@ test('prefs-store normalize, save, and load', () => {
     });
     assertEqual(normalized.providers, {claude: false, codex: true, antigravity: true}, 'providers normalized');
     assertEqual(normalized.accounts, {codex: [{name: 'work', path: '~/.codex-work/sessions'}]}, 'accounts filtered');
+    assertEqual(normalized.panel, {box: 'right', index: 0}, 'panel defaults');
+
+    const customPanel = normalizePrefs({panel: {box: 'center', index: 2}});
+    assertEqual(customPanel.panel, {box: 'center', index: 2}, 'valid panel preserved');
+
+    const invalidPanel = normalizePrefs({panel: {box: 'bottom', index: -3}}, {panel: {box: 'left', index: 1}});
+    assertEqual(invalidPanel.panel, {box: 'left', index: 1}, 'invalid panel falls back to base');
+
+    const floatPanel = normalizePrefs({panel: {box: 'left', index: 1.5}});
+    assertEqual(floatPanel.panel, {box: 'left', index: 0}, 'non-integer index falls back to default');
 
     const tmpDir = GLib.Dir.make_tmp('yotsuburn-test-XXXXXX');
     try {
         const userPath = GLib.build_filenamev([tmpDir, 'nested', 'prefs.json']);
-        const saved = savePrefs({providers: {claude: false, codex: true, antigravity: false}}, userPath);
+        const saved = savePrefs({
+            providers: {claude: false, codex: true, antigravity: false},
+            panel: {box: 'left', index: 3},
+        }, userPath);
         assertEqual(saved.providers.antigravity, false, 'saved value');
+        assertEqual(saved.panel, {box: 'left', index: 3}, 'saved panel');
         const loaded = loadPrefs(null, userPath);
         assertEqual(loaded.providers, {claude: false, codex: true, antigravity: false}, 'loaded matches saved');
+        assertEqual(loaded.panel, {box: 'left', index: 3}, 'loaded panel matches saved');
     } finally {
         const nested = Gio.File.new_for_path(GLib.build_filenamev([tmpDir, 'nested', 'prefs.json']));
         try {
@@ -166,12 +181,16 @@ test('prefs-store normalize, save, and load', () => {
 const tmpAsync = GLib.dir_make_tmp('yotsuburn-async-XXXXXX');
 const asyncPath = GLib.build_filenamev([tmpAsync, 'nested', 'prefs.json']);
 try {
-    const saved = await savePrefsAsync({providers: {claude: true, codex: false, antigravity: true}}, asyncPath);
+    const saved = await savePrefsAsync({
+        providers: {claude: true, codex: false, antigravity: true},
+        panel: {box: 'center', index: 1},
+    }, asyncPath);
     const loaded = await loadPrefsAsync(null, asyncPath);
     assertEqual(loaded, saved, 'async round-trip');
     assertEqual(loadPrefs(null, asyncPath), saved, 'sync loader reads async save');
     const missing = await loadPrefsAsync(null, GLib.build_filenamev([tmpAsync, 'none.json']));
     assertEqual(missing.providers, {claude: true, codex: true, antigravity: true}, 'missing file -> defaults');
+    assertEqual(missing.panel, {box: 'right', index: 0}, 'missing file -> panel defaults');
     passed++;
     print('PASS async prefs round-trip');
 } finally {

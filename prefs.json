@@ -3,5 +3,9 @@
     "claude": true,
     "codex": true,
     "antigravity": true
+  },
+  "panel": {
+    "box": "right",
+    "index": 0
   }
 }

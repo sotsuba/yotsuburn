@@ -2,12 +2,17 @@ import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 
 export const PROVIDER_IDS = ['claude', 'codex', 'antigravity'];
+export const PANEL_BOXES = ['left', 'center', 'right'];
 
 export const DEFAULT_PREFS = Object.freeze({
     providers: Object.freeze({
         claude: true,
         codex: true,
         antigravity: true,
+    }),
+    panel: Object.freeze({
+        box: 'right',
+        index: 0,
     }),
 });
 
@@ -67,7 +72,15 @@ export function normalizePrefs(raw, base = DEFAULT_PREFS) {
         }
         if (profiles.length) accounts[id] = profiles;
     }
-    return {providers, accounts};
+    const basePanel = base?.panel ?? DEFAULT_PREFS.panel;
+    const rawPanel = raw?.panel && typeof raw.panel === 'object' ? raw.panel : {};
+    const box = PANEL_BOXES.includes(rawPanel.box)
+        ? rawPanel.box
+        : PANEL_BOXES.includes(basePanel.box) ? basePanel.box : DEFAULT_PREFS.panel.box;
+    const index = Number.isInteger(rawPanel.index) && rawPanel.index >= 0
+        ? rawPanel.index
+        : Number.isInteger(basePanel.index) && basePanel.index >= 0 ? basePanel.index : DEFAULT_PREFS.panel.index;
+    return {providers, accounts, panel: {box, index}};
 }
 
 export function loadPrefs(extPath = null, userPath = PREFS_PATH) {

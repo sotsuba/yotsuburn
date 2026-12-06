@@ -3,7 +3,7 @@ import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Gtk from 'gi://Gtk';
 import {ExtensionPreferences} from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
-import {loadPrefs, savePrefs, PREFS_DIR, PREFS_PATH} from './prefs-store.js';
+import {loadPrefs, savePrefs, PANEL_BOXES, PREFS_DIR, PREFS_PATH} from './prefs-store.js';
 
 const PROVIDERS = [
     {
@@ -22,6 +22,49 @@ const PROVIDERS = [
         subtitle: 'Profiles added under Antigravity accounts',
     },
 ];
+
+function topBarGroup(extPath, prefs) {
+    const group = new Adw.PreferencesGroup({
+        title: 'Top Bar',
+        description: 'Choose where yotsuburn sits in the GNOME top bar.',
+    });
+
+    const boxLabels = new Gtk.StringList();
+    for (const label of ['Left', 'Center', 'Right'])
+        boxLabels.append(label);
+    const boxRow = new Adw.ComboRow({
+        title: 'Section',
+        model: boxLabels,
+        selected: Math.max(0, PANEL_BOXES.indexOf(prefs.panel.box)),
+    });
+    boxRow.connect('notify::selected', () => {
+        try {
+            const latest = loadPrefs(extPath);
+            latest.panel.box = PANEL_BOXES[boxRow.selected] ?? 'right';
+            savePrefs(latest);
+        } catch (e) {
+            console.error(e, 'yotsuburn: save panel section');
+        }
+    });
+
+    const posRow = Adw.SpinRow.new_with_range(0, 20, 1);
+    posRow.title = 'Position';
+    posRow.subtitle = 'Order within the section (0 is leftmost)';
+    posRow.value = prefs.panel.index;
+    posRow.connect('notify::value', () => {
+        try {
+            const latest = loadPrefs(extPath);
+            latest.panel.index = Math.max(0, Math.round(posRow.value));
+            savePrefs(latest);
+        } catch (e) {
+            console.error(e, 'yotsuburn: save panel position');
+        }
+    });
+
+    group.add(boxRow);
+    group.add(posRow);
+    return group;
+}
 
 function notificationGroup(window) {
     const target = Gio.File.new_for_path(GLib.build_filenamev([PREFS_DIR, 'notify.png']));
@@ -110,6 +153,8 @@ export default class YotsuburnPreferences extends ExtensionPreferences {
             group.add(row);
         }
         page.add(group);
+
+        page.add(topBarGroup(this.path, prefs));
 
         page.add(notificationGroup(window));
 

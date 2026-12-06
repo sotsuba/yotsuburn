@@ -393,6 +393,50 @@
     color: #f3f4f6;
 }
 
+.yb-pos-group {
+    spacing: 2px;
+    padding: 2px;
+    border-radius: 6px;
+    background-color: rgba(255, 255, 255, 0.05);
+}
+
+.yb-pos-btn {
+    font-size: 0.75em;
+    font-weight: bold;
+    color: #8b9099;
+    padding: 2px 7px;
+    border-radius: 4px;
+}
+
+.yb-pos-btn:hover {
+    color: #f3f4f6;
+    background-color: rgba(255, 255, 255, 0.08);
+}
+
+.yb-pos-btn-active,
+.yb-pos-btn-active:hover {
+    background-color: rgba(255, 255, 255, 0.14);
+    color: #f3f4f6;
+}
+
+.yb-pos-stepper {
+    spacing: 4px;
+}
+
+.yb-pos-step {
+    width: 22px;
+    height: 20px;
+}
+
+.yb-pos-val {
+    min-width: 18px;
+    text-align: center;
+    font-size: 0.8em;
+    font-weight: bold;
+    color: #e5e7eb;
+    font-feature-settings: "tnum";
+}
+
 .yb-prefs-path {
     font-family: monospace;
     font-size: 0.7em;
