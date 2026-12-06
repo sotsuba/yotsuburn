@@ -7,7 +7,7 @@ import {
     analyse, worst, ringPair, tooltipFor,
 } from '../pace.js';
 import {UNKNOWN, backAt, checkResets} from '../resets.js';
-import {normalizePrefs, loadPrefs, savePrefs} from '../prefs-store.js';
+import {normalizePrefs, loadPrefs, savePrefs, loadPrefsAsync, savePrefsAsync} from '../prefs-store.js';
 
 let passed = 0;
 
@@ -161,5 +161,21 @@ test('prefs-store normalize, save, and load', () => {
         }
     }
 });
+
+// The shell uses the async pair; it must agree with the sync one used by prefs.js.
+const tmpAsync = GLib.dir_make_tmp('yotsuburn-async-XXXXXX');
+const asyncPath = GLib.build_filenamev([tmpAsync, 'nested', 'prefs.json']);
+try {
+    const saved = await savePrefsAsync({providers: {claude: true, codex: false, antigravity: true}}, asyncPath);
+    const loaded = await loadPrefsAsync(null, asyncPath);
+    assertEqual(loaded, saved, 'async round-trip');
+    assertEqual(loadPrefs(null, asyncPath), saved, 'sync loader reads async save');
+    const missing = await loadPrefsAsync(null, GLib.build_filenamev([tmpAsync, 'none.json']));
+    assertEqual(missing.providers, {claude: true, codex: true, antigravity: true}, 'missing file -> defaults');
+    passed++;
+    print('PASS async prefs round-trip');
+} finally {
+    GLib.spawn_command_line_sync(`rm -rf ${GLib.shell_quote(tmpAsync)}`);
+}
 
 print(`\n${passed} JS test(s) passed.`);

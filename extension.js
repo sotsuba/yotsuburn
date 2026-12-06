@@ -17,7 +17,23 @@ import {
 } from './pace.js';
 import {ResetNotifier, testNotification} from './notify.js';
 import {UNKNOWN, backAt} from './resets.js';
-import {loadPrefs, savePrefs, PREFS_DIR, PREFS_PATH} from './prefs-store.js';
+import {loadPrefsAsync, savePrefsAsync, PREFS_DIR, PREFS_PATH} from './prefs-store.js';
+
+// All file reads run async so a slow disk never stalls the shell's main loop.
+Gio._promisify(Gio.File.prototype, 'load_contents_async');
+Gio._promisify(Gio.File.prototype, 'query_info_async');
+Gio._promisify(Gio.File.prototype, 'enumerate_children_async');
+Gio._promisify(Gio.File.prototype, 'read_async');
+Gio._promisify(Gio.FileEnumerator.prototype, 'next_files_async');
+Gio._promisify(Gio.FileEnumerator.prototype, 'close_async');
+Gio._promisify(Gio.InputStream.prototype, 'read_bytes_async');
+Gio._promisify(Gio.InputStream.prototype, 'close_async');
+
+const PRIO = GLib.PRIORITY_DEFAULT;
+
+function isCancelled(e) {
+    return Boolean(e?.matches?.(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED));
+}
 
 const HOME = GLib.get_home_dir();
 const CLAUDE_CACHE = GLib.build_filenamev([HOME, '.cache', 'claude-quota.json']);
@@ -59,16 +75,18 @@ function backText(ts, now) {
 
 // ---------- sources ----------
 
-function readJson(file, now) {
+async function readJson(file, now, cancellable) {
     try {
-        const [, bytes] = file.load_contents(null);
+        const [bytes] = await file.load_contents_async(cancellable);
         const obj = JSON.parse(new TextDecoder().decode(bytes));
         if (!obj || typeof obj !== 'object' || Array.isArray(obj))
             return {missing: false, error: 'Unreadable report'};
-        const mtime = file.query_info('time::modified', Gio.FileQueryInfoFlags.NONE, null)
-            .get_modification_date_time().to_unix();
+        const info = await file.query_info_async('time::modified', Gio.FileQueryInfoFlags.NONE,
+            PRIO, cancellable);
+        const mtime = info.get_modification_date_time().to_unix();
         return {obj, mtime: Math.min(now, mtime)};
     } catch (e) {
+        if (isCancelled(e)) throw e;
         const missing = Boolean(e.matches?.(Gio.IOErrorEnum, Gio.IOErrorEnum.NOT_FOUND));
         return {missing, error: missing ? null : 'Unreadable report'};
     }
@@ -92,8 +110,8 @@ function provider(id, label, title, hint, data, now, buildWindows) {
     return p;
 }
 
-function loadClaude(file, now) {
-    const r = readJson(file, now);
+async function loadClaude(file, now, cancellable) {
+    const r = await readJson(file, now, cancellable);
     const data = r.obj ? {obj: r.obj, reportedAt: r.mtime} : r;
     return provider('claude', 'Claude', 'Claude Code', 'send a message in Claude Code', data, now, ({obj}) =>
         [['five_hour', '5h', 5 * HOUR, 0], ['seven_day', '7d', 7 * DAY, 1]]
@@ -104,8 +122,8 @@ function loadClaude(file, now) {
             })));
 }
 
-function loadAgy(file, now) {
-    const r = readJson(file, now);
+async function loadAgy(file, now, cancellable) {
+    const r = await readJson(file, now, cancellable);
     let data = r;
     if (r.obj) {
         const u = r.obj.updated_at;
@@ -139,28 +157,43 @@ function loadAgy(file, now) {
     return p;
 }
 
-function childDirs(dir) {
-    const names = [];
+// Every child of `dir`, read in batches; a missing or unreadable dir yields nothing.
+async function listChildren(dir, attrs, cancellable) {
+    const infos = [];
+    let en;
     try {
-        const en = dir.enumerate_children('standard::name,standard::type', Gio.FileQueryInfoFlags.NONE, null);
-        let info;
-        while ((info = en.next_file(null)) !== null) {
-            if (info.get_file_type() === Gio.FileType.DIRECTORY) names.push(info.get_name());
-        }
-        en.close(null);
-    } catch {
-        // missing dir: no sessions yet
+        en = await dir.enumerate_children_async(attrs, Gio.FileQueryInfoFlags.NONE, PRIO, cancellable);
+    } catch (e) {
+        if (isCancelled(e)) throw e;
+        return infos; // missing dir: no sessions yet
     }
-    return names.sort().reverse().map(n => dir.get_child(n));
+    try {
+        for (;;) {
+            const batch = await en.next_files_async(64, PRIO, cancellable);
+            if (!batch.length) break;
+            infos.push(...batch);
+        }
+    } catch (e) {
+        if (isCancelled(e)) throw e;
+    } finally {
+        en.close_async(PRIO, null).catch(() => {});
+    }
+    return infos;
+}
+
+async function childDirs(dir, cancellable) {
+    const infos = await listChildren(dir, 'standard::name,standard::type', cancellable);
+    return infos.filter(i => i.get_file_type() === Gio.FileType.DIRECTORY)
+        .map(i => i.get_name()).sort().reverse().map(n => dir.get_child(n));
 }
 
 // Newest rollout files from the two most recent day folders (a session can span midnight).
-function newestCodexFiles(root) {
+async function newestCodexFiles(root, cancellable) {
     const days = [];
     outer:
-    for (const y of childDirs(root)) {
-        for (const m of childDirs(y)) {
-            for (const d of childDirs(m)) {
+    for (const y of await childDirs(root, cancellable)) {
+        for (const m of await childDirs(y, cancellable)) {
+            for (const d of await childDirs(m, cancellable)) {
                 days.push(d);
                 if (days.length >= 2) break outer;
             }
@@ -168,35 +201,29 @@ function newestCodexFiles(root) {
     }
     const files = [];
     for (const day of days) {
-        try {
-            const en = day.enumerate_children('standard::name,standard::size,time::modified',
-                Gio.FileQueryInfoFlags.NONE, null);
-            let info;
-            while ((info = en.next_file(null)) !== null) {
-                if (info.get_name().endsWith('.jsonl')) {
-                    files.push({
-                        file: day.get_child(info.get_name()),
-                        size: info.get_size(),
-                        mtime: info.get_modification_date_time().to_unix(),
-                    });
-                }
+        const infos = await listChildren(day, 'standard::name,standard::size,time::modified', cancellable);
+        for (const info of infos) {
+            if (info.get_name().endsWith('.jsonl')) {
+                files.push({
+                    file: day.get_child(info.get_name()),
+                    size: info.get_size(),
+                    mtime: info.get_modification_date_time().to_unix(),
+                });
             }
-            en.close(null);
-        } catch {
-            // unreadable day dir
         }
     }
     return files.sort((a, b) => b.mtime - a.mtime).slice(0, 4);
 }
 
-function readTail(file, size) {
-    const stream = file.read(null);
+async function readTail(file, size, cancellable) {
+    const stream = await file.read_async(PRIO, cancellable);
     try {
+        // Seeking a local file stream is an lseek, not a blocking read.
         if (size > TAIL_BYTES) stream.seek(size - TAIL_BYTES, GLib.SeekType.SET, null);
         const chunks = [];
         let total = 0;
         for (;;) {
-            const b = stream.read_bytes(TAIL_BYTES, null);
+            const b = await stream.read_bytes_async(TAIL_BYTES, PRIO, cancellable);
             if (b.get_size() === 0) break;
             chunks.push(b.toArray());
             total += b.get_size();
@@ -209,7 +236,7 @@ function readTail(file, size) {
         }
         return new TextDecoder().decode(all);
     } finally {
-        stream.close(null);
+        stream.close_async(PRIO, null).catch(() => {});
     }
 }
 
@@ -239,16 +266,17 @@ class CodexSource {
         this._cache.clear();
     }
 
-    load(now) {
+    async load(now, cancellable) {
         let data = {missing: true};
-        for (const f of newestCodexFiles(this._root)) {
+        for (const f of await newestCodexFiles(this._root, cancellable)) {
             const path = f.file.get_path();
             let c = this._cache.get(path);
             if (!c || c.mtime !== f.mtime || c.size !== f.size) {
                 let hit = null;
                 try {
-                    hit = lastCodexLimits(readTail(f.file, f.size));
-                } catch {
+                    hit = lastCodexLimits(await readTail(f.file, f.size, cancellable));
+                } catch (e) {
+                    if (isCancelled(e)) throw e;
                     // file rotated mid-read
                 }
                 c = {mtime: f.mtime, size: f.size, hit};
@@ -843,14 +871,13 @@ class Indicator extends PanelMenu.Button {
             toggle.connect('clicked', () => {
                 const next = {...this._prefState, [item.id]: !this._prefState[item.id]};
                 this._prefState = next;
-                try {
-                    const prefs = loadPrefs(this._extPath);
+                (async () => {
+                    const prefs = await loadPrefsAsync(this._extPath, PREFS_PATH, this._ioCancellable);
                     prefs.providers[item.id] = next[item.id];
-                    savePrefs(prefs);
-                } catch (e) {
-                    console.error(e, 'yotsuburn: save prefs');
-                }
-                this._refresh();
+                    await savePrefsAsync(prefs, PREFS_PATH, this._ioCancellable);
+                })().catch(e => {
+                    if (!isCancelled(e)) console.error(e, 'yotsuburn: save prefs');
+                }).finally(() => this._refresh());
             });
             head.add_child(toggle);
             this._prefSwitches[item.id] = sw;
@@ -880,6 +907,7 @@ class Indicator extends PanelMenu.Button {
         outer.add_child(this._prefsBox);
         this._profileBusy = false;
         this._profileCancellable = new Gio.Cancellable();
+        this._ioCancellable = new Gio.Cancellable();
 
         // Provider cards
         this._cardsWrap = vbox('yb-cards');
@@ -1002,11 +1030,9 @@ class Indicator extends PanelMenu.Button {
         }
     }
 
-    _syncProfiles(kind, enabled) {
+    _syncProfiles(kind, enabled, state) {
         const box = this._profileBoxes[kind.id];
         box.visible = enabled;
-        const state = readJson(Gio.File.new_for_path(GLib.build_filenamev([kind.root, 'state.json'])),
-            Math.floor(Date.now() / 1000));
         const obj = state.obj ?? {active: null, accounts: {}};
         const entries = Object.entries(obj.accounts ?? {}).filter(([name]) =>
             /^[A-Za-z0-9][A-Za-z0-9_-]{0,47}$/.test(name));
@@ -1156,10 +1182,38 @@ class Indicator extends PanelMenu.Button {
         this._accountSignature = signature;
     }
 
+    // Refreshes never overlap: a request while one runs is coalesced into one more pass after it.
     _refresh(force = false) {
+        if (this._destroyed) return;
+        this._refreshForce ||= force;
+        if (this._refreshing) {
+            this._refreshPending = true;
+            return;
+        }
+        this._refreshing = true;
+        this._runRefresh().catch(e => {
+            if (!isCancelled(e)) console.error(e, 'yotsuburn: refresh');
+        }).finally(() => {
+            this._refreshing = false;
+            if (this._refreshPending && !this._destroyed) {
+                this._refreshPending = false;
+                this._refresh();
+            }
+        });
+    }
+
+    async _runRefresh() {
+        const force = this._refreshForce;
+        this._refreshForce = false;
+        const io = this._ioCancellable;
         const now = Math.floor(Date.now() / 1000);
         const clock = this._settings.get_string('clock-format') === '12h';
-        const prefs = loadPrefs(this._extPath);
+        const [prefs, ...states] = await Promise.all([
+            loadPrefsAsync(this._extPath, PREFS_PATH, io),
+            ...PROFILE_KINDS.map(kind => readJson(
+                Gio.File.new_for_path(GLib.build_filenamev([kind.root, 'state.json'])), now, io)),
+        ]);
+        if (this._destroyed) return;
         const en = prefs.providers;
         this._prefState = {...en};
         for (const id of ['claude', 'codex', 'antigravity'])
@@ -1168,8 +1222,8 @@ class Indicator extends PanelMenu.Button {
         // Cards come from added profiles (or prefs.json). Claude and Codex fall back to
         // their default ~/.claude / ~/.codex account while no profile is added.
         const accounts = {...prefs.accounts};
-        for (const kind of PROFILE_KINDS) {
-            const managed = this._syncProfiles(kind, en[kind.id]);
+        for (const [i, kind] of PROFILE_KINDS.entries()) {
+            const managed = this._syncProfiles(kind, en[kind.id], states[i]);
             if (kind.id === 'antigravity') {
                 accounts.antigravity ??= managed;
                 continue;
@@ -1180,7 +1234,7 @@ class Indicator extends PanelMenu.Button {
         }
         this._syncAccounts(accounts);
 
-        const loaded = [];
+        const pending = [];
         for (const acc of this._accounts) {
             if (force) acc.codex?.clearCache();
             if (!en[acc.id]) {
@@ -1188,10 +1242,15 @@ class Indicator extends PanelMenu.Button {
                 acc.chip.box.visible = false;
                 continue;
             }
-            const p = acc.codex ? acc.codex.load(now)
-                : acc.id === 'claude' ? loadClaude(acc.file, now) : loadAgy(acc.file, now);
-            loaded.push({acc, p});
+            pending.push(acc);
         }
+        const loaded = await Promise.all(pending.map(async acc => ({
+            acc,
+            p: acc.codex ? await acc.codex.load(now, io)
+                : acc.id === 'claude' ? await loadClaude(acc.file, now, io) : await loadAgy(acc.file, now, io),
+        })));
+        // Cards may have been rebuilt or torn down while the reads were in flight.
+        if (this._destroyed || loaded.some(({acc}) => !this._accounts.includes(acc))) return;
         this._notifier ??= new ResetNotifier();
         this._notifier.update(loaded.map(({acc, p}) => ({
             key: acc.id + '|' + acc.path,
@@ -1339,6 +1398,7 @@ class Indicator extends PanelMenu.Button {
     destroy() {
         this._destroyed = true;
         this._profileCancellable?.cancel();
+        this._ioCancellable?.cancel();
         if (this._timer) GLib.source_remove(this._timer);
         this._timer = 0;
         for (const {monitor, id} of this._monitors ?? []) {

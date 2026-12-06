@@ -11,6 +11,9 @@ export const DEFAULT_PREFS = Object.freeze({
     }),
 });
 
+Gio._promisify(Gio.File.prototype, 'load_contents_async');
+Gio._promisify(Gio.File.prototype, 'replace_contents_bytes_async', 'replace_contents_finish');
+
 export const PREFS_DIR = GLib.build_filenamev([GLib.get_user_config_dir(), 'yotsuburn']);
 export const PREFS_PATH = GLib.build_filenamev([PREFS_DIR, 'prefs.json']);
 
@@ -18,9 +21,23 @@ function readJson(path) {
     try {
         const file = Gio.File.new_for_path(path);
         const [, bytes] = file.load_contents(null);
-        const parsed = JSON.parse(new TextDecoder().decode(bytes));
-        return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : null;
+        return parseObject(bytes);
     } catch {
+        return null;
+    }
+}
+
+function parseObject(bytes) {
+    const parsed = JSON.parse(new TextDecoder().decode(bytes));
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : null;
+}
+
+async function readJsonAsync(path, cancellable) {
+    try {
+        const [bytes] = await Gio.File.new_for_path(path).load_contents_async(cancellable);
+        return parseObject(bytes);
+    } catch (e) {
+        if (e?.matches?.(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED)) throw e;
         return null;
     }
 }
@@ -60,6 +77,15 @@ export function loadPrefs(extPath = null, userPath = PREFS_PATH) {
     return normalizePrefs(user, base);
 }
 
+// Same as loadPrefs, without blocking: the shell process uses this one.
+export async function loadPrefsAsync(extPath = null, userPath = PREFS_PATH, cancellable = null) {
+    const [bundled, user] = await Promise.all([
+        extPath ? readJsonAsync(GLib.build_filenamev([extPath, 'prefs.json']), cancellable) : null,
+        readJsonAsync(userPath, cancellable),
+    ]);
+    return normalizePrefs(user, normalizePrefs(bundled, DEFAULT_PREFS));
+}
+
 export function savePrefs(prefs, userPath = PREFS_PATH) {
     const normalized = normalizePrefs(prefs, DEFAULT_PREFS);
     const dir = GLib.path_get_dirname(userPath);
@@ -67,5 +93,14 @@ export function savePrefs(prefs, userPath = PREFS_PATH) {
     const file = Gio.File.new_for_path(userPath);
     const payload = new TextEncoder().encode(JSON.stringify(normalized, null, 2) + '\n');
     file.replace_contents(payload, null, false, Gio.FileCreateFlags.REPLACE_DESTINATION, null);
+    return normalized;
+}
+
+export async function savePrefsAsync(prefs, userPath = PREFS_PATH, cancellable = null) {
+    const normalized = normalizePrefs(prefs, DEFAULT_PREFS);
+    GLib.mkdir_with_parents(GLib.path_get_dirname(userPath), 0o755);
+    const payload = new TextEncoder().encode(JSON.stringify(normalized, null, 2) + '\n');
+    await Gio.File.new_for_path(userPath).replace_contents_bytes_async(new GLib.Bytes(payload),
+        null, false, Gio.FileCreateFlags.REPLACE_DESTINATION, cancellable);
     return normalized;
 }
